@@ -101,21 +101,37 @@
                         <input asp-for="VenueAddress" class="form-control" placeholder="Số nhà, đường, quận" />
                         <span asp-validation-for="VenueAddress" class="text-danger small"></span>
                     </div>
-                    <div class="col-md-4">
-                        <label asp-for="MatchDate" class="form-label"></label>
-                        <input asp-for="MatchDate" type="date" class="form-control" value="@Model.MatchDate.ToString("yyyy-MM-dd")" min="@DateTime.Today.ToString("yyyy-MM-dd")" />
-                        <span asp-validation-for="MatchDate" class="text-danger small"></span>
-                    </div>
-                    <div class="col-md-4">
-                        <label asp-for="StartTime" class="form-label"></label>
-                        <input asp-for="StartTime" type="time" class="form-control" />
-                        <span asp-validation-for="StartTime" class="text-danger small"></span>
-                    </div>
-                    <div class="col-md-4">
-                        <label asp-for="EndTime" class="form-label"></label>
-                        <input asp-for="EndTime" type="time" class="form-control" />
-                        <span asp-validation-for="EndTime" class="text-danger small"></span>
-                    </div>
+                    @if (Model.BookingId.HasValue)
+                    {
+                        @* Kèo gắn với đơn đặt sân: ngày giờ cố định theo đơn (server cũng tự lấy lại từ đơn) *@
+                        <div class="col-md-4">
+                            <label asp-for="MatchDate" class="form-label"></label>
+                            <input class="form-control" value="@Model.MatchDate.ToString("dd/MM/yyyy")" readonly />
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label">Giờ thi đấu</label>
+                            <input class="form-control" value="@DACN.Services.BookingRules.Hm(Model.StartTime) – @DACN.Services.BookingRules.Hm(Model.EndTime)" readonly />
+                        </div>
+                        <div class="col-12 form-text mt-1"><i class="bi bi-lock me-1"></i>Ngày giờ lấy theo đơn #BK-@Model.BookingId nên không đổi được. Muốn đá giờ khác, hãy đặt sân khung giờ đó.</div>
+                    }
+                    else
+                    {
+                        <div class="col-md-4">
+                            <label asp-for="MatchDate" class="form-label"></label>
+                            <input asp-for="MatchDate" type="date" class="form-control" value="@Model.MatchDate.ToString("yyyy-MM-dd")" min="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                            <span asp-validation-for="MatchDate" class="text-danger small"></span>
+                        </div>
+                        <div class="col-md-4">
+                            <label asp-for="StartTime" class="form-label"></label>
+                            <input asp-for="StartTime" type="time" class="form-control" />
+                            <span asp-validation-for="StartTime" class="text-danger small"></span>
+                        </div>
+                        <div class="col-md-4">
+                            <label asp-for="EndTime" class="form-label"></label>
+                            <input asp-for="EndTime" type="time" class="form-control" />
+                            <span asp-validation-for="EndTime" class="text-danger small"></span>
+                        </div>
+                    }
                 </div>
             </div>
         </div>

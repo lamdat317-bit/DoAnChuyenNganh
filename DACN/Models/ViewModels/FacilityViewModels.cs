@@ -48,6 +48,7 @@ namespace DACN.Models.ViewModels
         [Display(Name = "Tên sân con khởi tạo")]
         public string InitialCourtName { get; set; } = "Sân 1 (Sân tiêu chuẩn)";
 
+        [Range(typeof(decimal), "0", "100000000", ErrorMessage = "Giá thường phải từ 0 đến 100.000.000 VNĐ/giờ")]
         [Display(Name = "Giá thường (VNĐ/giờ)")]
         public decimal InitialPrice { get; set; } = 180000m;
 

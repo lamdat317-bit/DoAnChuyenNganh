@@ -46,6 +46,7 @@
                     <div class="col-md-6">
                         <label asp-for="CityId" class="form-label"></label>
                         <select asp-for="CityId" class="form-select" asp-items="ViewBag.Cities"><option value="">Chọn tỉnh/thành</option></select>
+                        <span asp-validation-for="CityId" class="text-danger small"></span>
                     </div>
                     <div class="col-md-6">
                         <label asp-for="DistrictName" class="form-label"></label>

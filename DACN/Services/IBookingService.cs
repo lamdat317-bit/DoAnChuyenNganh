@@ -38,21 +38,13 @@ namespace DACN.Services
         /// </summary>
         Task<BookingResult> CheckPayableAsync(int bookingId);
 
-        /// <summary>
-        /// Khách gửi biên lai chuyển khoản → đơn chờ chủ sân xác nhận (vẫn giữ khung giờ).
-        /// </summary>
-        Task<BookingResult> SubmitBankTransferProofAsync(int bookingId, string? proofImageUrl, string? transactionRef, string? paymentMethod = "VirtualBank", string? note = null);
-
-        /// <summary>Chủ sân xác nhận / từ chối biên lai chuyển khoản.</summary>
+        /// <summary>Chủ sân xác nhận / từ chối biên lai chuyển khoản (đơn cũ trả bằng chuyển khoản, trước khi có ví).</summary>
         Task<BookingResult> VerifyPaymentAsync(int bookingId, bool approve, string? reason);
 
         /// <summary>Chủ sân xác nhận đã hoàn tiền cho đơn bị hủy.</summary>
         Task<BookingResult> MarkRefundedAsync(int bookingId, string? note);
 
-        /// <summary>
-        /// Hủy đơn đặt sân (khách đặt, chủ cụm sân hoặc Admin). Đơn đã trả tiền chuyển sang chờ hoàn tiền.
-        /// </summary>
-        Task<BookingResult> CancelBookingAsync(int bookingId, string userId, string? reason = null);
+        // Hủy đơn + hoàn tiền vào ví: xem IPaymentService.CancelBookingAsync
 
         /// <summary>
         /// Cập nhật trạng thái đơn đặt sân (dành cho Chủ sân duyệt / xác nhận thanh toán tiền mặt).

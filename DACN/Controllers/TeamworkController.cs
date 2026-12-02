@@ -267,10 +267,6 @@ namespace DACN.Controllers
         public async Task<IActionResult> Create(CreateMatchPostViewModel model)
         {
             var currentUser = GetCurrentUserId();
-            if (model.MatchDate < DateOnly.FromDateTime(DateTime.Today))
-                ModelState.AddModelError(nameof(model.MatchDate), "Ngày thi đấu không được ở quá khứ.");
-            if (model.EndTime <= model.StartTime)
-                ModelState.AddModelError(nameof(model.EndTime), "Giờ kết thúc phải sau giờ bắt đầu.");
 
             bool isOpponent = model.PostType == MatchPostType.FindOpponent;
             if (isOpponent)
@@ -312,9 +308,34 @@ namespace DACN.Controllers
                     return RedirectToAction(nameof(Detail), new { id = existingPostId.Value });
                 }
 
-                // Lấy cụm sân từ chính đơn, không tin giá trị gửi lên từ form
+                // Lấy cụm sân và ngày giờ từ chính đơn, không tin giá trị gửi lên từ form:
+                // kèo phải diễn ra đúng khung giờ đã đặt sân (hủy đơn thì kèo hủy theo)
                 model.FacilityId = (await _unitOfWork.Courts.GetByIdAsync(booking.CourtId))?.FacilityId;
+                model.MatchDate = booking.BookingDate;
+                model.StartTime = booking.StartTime;
+                model.EndTime = booking.EndTime;
+                ModelState.Remove(nameof(model.MatchDate));
+                ModelState.Remove(nameof(model.StartTime));
+                ModelState.Remove(nameof(model.EndTime));
             }
+            else if (model.FacilityId.HasValue)
+            {
+                // Kèo không gắn đơn: chỉ nhận cụm sân có thật và đã được Admin duyệt (không tin Id gửi lên từ form)
+                var facilityId = model.FacilityId.Value;
+                bool approved = await _unitOfWork.Facilities.AnyAsync(f => f.Id == facilityId
+                    && f.ApprovalStatus == FacilityApprovalStatus.Approved);
+                if (!approved) model.FacilityId = null;
+            }
+
+            // Kiểm tra ngày giờ SAU khi đã lấy theo đơn (nếu kèo gắn với đơn đặt sân)
+            if (MatchTeams.NewPostStartError(model.MatchDate, model.StartTime, DateTime.Now) is { } startError)
+                ModelState.AddModelError(startError.Field, startError.Message);
+            if (model.EndTime <= model.StartTime)
+                ModelState.AddModelError(nameof(model.EndTime), "Giờ kết thúc phải sau giờ bắt đầu.");
+
+            // Môn thể thao phải có trong danh mục (Id sai sẽ gây lỗi khóa ngoại khi lưu)
+            if (!await _unitOfWork.SportTypes.AnyAsync(s => s.Id == model.SportTypeId))
+                ModelState.AddModelError(nameof(model.SportTypeId), "Vui lòng chọn môn thể thao hợp lệ.");
 
             if (!ModelState.IsValid)
             {
@@ -476,6 +497,8 @@ namespace DACN.Controllers
                     .ThenInclude(p => p!.JoinRequests)
                 .Include(r => r.MatchPost)
                     .ThenInclude(p => p!.Creator)
+                .Include(r => r.MatchPost)
+                    .ThenInclude(p => p!.Booking)
                 .FirstOrDefaultAsync(r => r.Id == requestId);
 
             if (request == null || request.MatchPost == null)
@@ -488,6 +511,13 @@ namespace DACN.Controllers
             if (request.MatchPost.CreatorId != currentUserId)
             {
                 TempData["ErrorMessage"] = "Chỉ Đội trưởng tạo kèo mới có quyền duyệt thành viên.";
+                return RedirectToAction(nameof(Detail), new { id = request.MatchPostId });
+            }
+
+            // Kèo đã hủy: không nhận thêm người / đội (tránh kèo chuyển sang "Đã đủ" và hiện lại ở sảnh)
+            if (accept && request.MatchPost.IsCancelled())
+            {
+                TempData["ErrorMessage"] = "Kèo này đã bị hủy vì đơn đặt sân đã hủy nên không thể nhận thêm người.";
                 return RedirectToAction(nameof(Detail), new { id = request.MatchPostId });
             }
 
@@ -644,7 +674,9 @@ namespace DACN.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> TogglePostStatus(int id)
         {
-            var post = await _unitOfWork.MatchPosts.GetByIdAsync(id);
+            var post = await _unitOfWork.MatchPosts.Query()
+                .Include(p => p.Booking)
+                .FirstOrDefaultAsync(p => p.Id == id);
             if (post == null)
             {
                 TempData["ErrorMessage"] = "Kèo không tồn tại.";
@@ -655,6 +687,14 @@ namespace DACN.Controllers
             if (post.CreatorId != currentUserId)
             {
                 TempData["ErrorMessage"] = "Bạn không có quyền quản lý kèo này.";
+                return RedirectToAction(nameof(Detail), new { id });
+            }
+
+            // Kèo đã hủy theo đơn đặt sân / đã tới giờ đá thì không được mở lại
+            var blockReason = post.ToggleStatusBlockReason(DateTime.Now);
+            if (blockReason != null)
+            {
+                TempData["ErrorMessage"] = blockReason;
                 return RedirectToAction(nameof(Detail), new { id });
             }
 

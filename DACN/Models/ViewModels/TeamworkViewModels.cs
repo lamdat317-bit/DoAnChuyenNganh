@@ -118,6 +118,7 @@ namespace DACN.Models.ViewModels
         [Display(Name = "Số thành viên hiện có")]
         public int CurrentSlots { get; set; } = 1;
 
+        [Range(typeof(decimal), "0", "100000000", ErrorMessage = "Chi phí / người phải từ 0 đến 100.000.000 VNĐ")]
         [Display(Name = "Chi phí / người (VNĐ)")]
         public decimal CostPerPerson { get; set; } = 50000;
 

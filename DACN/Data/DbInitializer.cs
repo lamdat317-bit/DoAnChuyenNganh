@@ -113,13 +113,32 @@ namespace DACN.Data
                     }
                 }
 
+                // Kèo gắn với đơn đặt sân phải diễn ra đúng ngày giờ của đơn.
+                // Bản cũ có kèo mẫu lệch giờ với đơn mẫu (và còn bị dời ngày ở bước dưới): đưa về khớp với đơn.
+                var mismatchedPosts = context.MatchPosts
+                    .Where(p => p.BookingId != null)
+                    .Select(p => new { Post = p, p.Booking })
+                    .ToList()
+                    .Where(x => x.Booking != null && (x.Post.MatchDate != x.Booking.BookingDate
+                        || x.Post.StartTime != x.Booking.StartTime || x.Post.EndTime != x.Booking.EndTime))
+                    .ToList();
+                foreach (var x in mismatchedPosts)
+                {
+                    x.Post.MatchDate = x.Booking!.BookingDate;
+                    x.Post.StartTime = x.Booking.StartTime;
+                    x.Post.EndTime = x.Booking.EndTime;
+                }
+                if (mismatchedPosts.Count > 0) await context.SaveChangesAsync();
+
                 // Dữ liệu demo: nếu mọi kèo đang mở đều đã qua ngày thì dời các kèo đó lên những ngày tới,
                 // để trang Ghép đội không bị trống khi chạy lại project sau vài ngày.
+                // Không dời kèo gắn với đơn đặt sân: ngày giờ của kèo đó phải giữ đúng theo đơn.
                 var todayForPosts = DateOnly.FromDateTime(DateTime.Today);
                 if (context.MatchPosts.Any()
                     && !DACN.Services.MatchPostQueries.NotStarted(context.MatchPosts).Any(p => p.Status != MatchPostStatus.Cancelled))
                 {
                     var stalePosts = context.MatchPosts
+                        .Where(p => p.BookingId == null)
                         .Where(p => p.Status == MatchPostStatus.Open || p.Status == MatchPostStatus.Full)
                         .OrderBy(p => p.MatchDate)
                         .ToList();
@@ -277,15 +296,17 @@ namespace DACN.Data
             await context.TimeSlots.AddRangeAsync(timeSlots);
             await context.SaveChangesAsync();
 
-            // 6. Tạo 1 đơn đặt sân mẫu
+            // 6. Tạo 1 đơn đặt sân mẫu: tối mai 19:00–20:30 ở Sân 5A, kèo ghép đội mẫu bên dưới diễn ra đúng khung giờ này
+            var sampleStart = new TimeSpan(19, 0, 0);
+            var sampleEnd = new TimeSpan(20, 30, 0);
             var sampleBooking = new Booking
             {
                 CustomerId = customer.Id,
                 CourtId = c1.Id,
-                BookingDate = DateOnly.FromDateTime(DateTime.Today),
-                StartTime = new TimeSpan(17, 0, 0),
-                EndTime = new TimeSpan(18, 0, 0),
-                TotalAmount = 300000m,
+                BookingDate = DateOnly.FromDateTime(DateTime.Today.AddDays(1)),
+                StartTime = sampleStart,
+                EndTime = sampleEnd,
+                TotalAmount = Services.BookingRules.CalculatePrice(timeSlots.Where(s => s.CourtId == c1.Id), sampleStart, sampleEnd),
                 Status = BookingStatus.Confirmed,
                 PaymentStatus = PaymentStatus.Paid,
                 CreatedAt = DateTime.UtcNow
@@ -325,9 +346,10 @@ namespace DACN.Data
                 VenueAddress = f1.Address,
                 Description = "Đội mình lập nhóm đá dưỡng sinh thứ 5 hàng tuần, hiện đang có 5 người, cần tuyển thêm 2 bạn đá vị trí tiền vệ cánh hoặc thòng. Tinh thần fair-play, giao lưu bia bọt sau trận!",
                 PostType = MatchPostType.FindTeammates,
-                MatchDate = tomorrow,
-                StartTime = new TimeSpan(19, 0, 0),
-                EndTime = new TimeSpan(20, 30, 0),
+                // Kèo gắn với đơn mẫu: ngày giờ phải trùng với đơn (hủy đơn thì kèo hủy theo)
+                MatchDate = sampleBooking?.BookingDate ?? tomorrow,
+                StartTime = sampleBooking?.StartTime ?? new TimeSpan(19, 0, 0),
+                EndTime = sampleBooking?.EndTime ?? new TimeSpan(20, 30, 0),
                 SkillLevel = MatchSkillLevel.Beginner,
                 TotalSlots = 7,
                 CurrentSlots = 5,

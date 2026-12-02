@@ -37,7 +37,14 @@ namespace DACN.Services
             _logger = logger;
         }
 
-        public bool IsConfigured => !string.IsNullOrWhiteSpace(_config["Smtp:Host"]);
+        public bool IsConfigured => Setting("Smtp:Host") != null;
+
+        /// <summary>Giá trị cấu hình đã bỏ khoảng trắng; chuỗi rỗng trả về null.</summary>
+        private string? Setting(string key)
+        {
+            var value = _config[key];
+            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
 
         public async Task<bool> SendAsync(string to, string subject, string htmlBody)
         {
@@ -48,22 +55,23 @@ namespace DACN.Services
             {
                 try
                 {
-                    var from = _config["Smtp:From"] ?? _config["Smtp:User"] ?? "no-reply@datsan247.vn";
+                    // Ô để trống ("") trong appsettings.json được coi như chưa điền: From trống thì gửi bằng địa chỉ ở User
+                    var from = Setting("Smtp:From") ?? Setting("Smtp:User") ?? "no-reply@datsan247.vn";
                     using var message = new MailMessage
                     {
-                        From = new MailAddress(from, _config["Smtp:FromName"] ?? "DatSan247"),
+                        From = new MailAddress(from, Setting("Smtp:FromName") ?? "DatSan247"),
                         Subject = subject,
                         Body = htmlBody,
                         IsBodyHtml = true
                     };
                     message.To.Add(to);
 
-                    using var client = new SmtpClient(_config["Smtp:Host"], int.TryParse(_config["Smtp:Port"], out var port) ? port : 587)
+                    using var client = new SmtpClient(Setting("Smtp:Host"), int.TryParse(_config["Smtp:Port"], out var port) ? port : 587)
                     {
-                        EnableSsl = !string.Equals(_config["Smtp:EnableSsl"], "false", StringComparison.OrdinalIgnoreCase),
-                        Credentials = string.IsNullOrEmpty(_config["Smtp:User"])
-                            ? null
-                            : new NetworkCredential(_config["Smtp:User"], _config["Smtp:Password"]),
+                        EnableSsl = !string.Equals(Setting("Smtp:EnableSsl"), "false", StringComparison.OrdinalIgnoreCase),
+                        Credentials = Setting("Smtp:User") is { } user
+                            ? new NetworkCredential(user, _config["Smtp:Password"])
+                            : null,
                         Timeout = 15000
                     };
                     await client.SendMailAsync(message);

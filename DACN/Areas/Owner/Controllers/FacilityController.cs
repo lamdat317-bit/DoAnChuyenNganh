@@ -64,6 +64,18 @@ namespace DACN.Areas.Owner.Controllers
             return RedirectToAction(nameof(Index));
         }
 
+        /// <summary>
+        /// Môn thể thao / tỉnh thành gửi lên từ form phải có thật trong danh mục
+        /// (form bị sửa tay thì báo lỗi trên form thay vì lỗi khóa ngoại 500 khi lưu).
+        /// </summary>
+        private async Task ValidateLookupIdsAsync(int sportTypeId, int? cityId)
+        {
+            if (!await _unitOfWork.SportTypes.AnyAsync(s => s.Id == sportTypeId))
+                ModelState.AddModelError(nameof(CreateFacilityViewModel.SportTypeId), "Vui lòng chọn môn thể thao hợp lệ.");
+            if (cityId.HasValue && !await _unitOfWork.CityProvinces.AnyAsync(c => c.Id == cityId.Value))
+                ModelState.AddModelError(nameof(CreateFacilityViewModel.CityId), "Vui lòng chọn tỉnh / thành phố hợp lệ.");
+        }
+
         // 1. Danh sách cụm sân của Owner
         public async Task<IActionResult> Index()
         {
@@ -846,6 +858,13 @@ namespace DACN.Areas.Owner.Controllers
                 return RedirectToAction(nameof(ManageServices), new { facilityId });
             }
 
+            // Giá âm sẽ làm giảm tổng tiền đơn khi khách chọn dịch vụ kèm theo
+            if (price < 0)
+            {
+                TempData["ErrorMessage"] = "Giá dịch vụ không được âm.";
+                return RedirectToAction(nameof(ManageServices), new { facilityId });
+            }
+
             var service = new DACN.Models.FacilityService
             {
                 FacilityId = facilityId,
@@ -1069,6 +1088,7 @@ namespace DACN.Areas.Owner.Controllers
             }
             if (model.Photos?.Count(f => f != null && f.Length > 0) > MaxPhotosPerFacility)
                 ModelState.AddModelError(string.Empty, $"Mỗi cụm sân tối đa {MaxPhotosPerFacility} ảnh.");
+            await ValidateLookupIdsAsync(model.SportTypeId, model.CityId);
 
             // Giờ đóng cửa nhỏ hơn giờ mở cửa = mở qua nửa đêm (vd 16:00 → 02:00); bằng nhau = mở cửa 24/24.
             if (!ModelState.IsValid)
@@ -1218,6 +1238,15 @@ namespace DACN.Areas.Owner.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> EditFacility(EditFacilityViewModel model)
         {
+            // Kiểm tra quyền TRƯỚC mọi truy vấn khác: không để lộ đơn đặt sân của cụm sân người khác qua thông báo lỗi
+            var facility = await ManagedFacilities().FirstOrDefaultAsync(f => f.Id == model.Id);
+            if (facility == null)
+            {
+                return DenyAccess();
+            }
+
+            await ValidateLookupIdsAsync(model.SportTypeId, model.CityId);
+
             // Đổi giờ hoạt động: không được làm "mồ côi" các đơn sắp tới nằm ngoài giờ mới
             if (ModelState.IsValid)
             {
@@ -1244,12 +1273,6 @@ namespace DACN.Areas.Owner.Controllers
                 ViewBag.SportTypes = new SelectList(sportTypes, "Id", "Name", model.SportTypeId);
                 ViewBag.Cities = new SelectList(cities, "Id", "Name", model.CityId);
                 return View(model);
-            }
-
-            var facility = await ManagedFacilities().FirstOrDefaultAsync(f => f.Id == model.Id);
-            if (facility == null)
-            {
-                return DenyAccess();
             }
 
             // Đổi địa chỉ thì tọa độ cũ (nếu có) không còn đúng: bỏ đi để Google Maps tìm theo địa chỉ mới

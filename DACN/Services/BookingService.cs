@@ -439,45 +439,6 @@ namespace DACN.Services
             return BookingResult.Success(booking, string.Empty);
         }
 
-        /// <summary>
-        /// Khách gửi biên lai chuyển khoản: đơn chuyển sang "Chờ xác nhận chuyển khoản" (vẫn giữ khung giờ),
-        /// chủ sân kiểm tra tài khoản rồi bấm Xác nhận (→ Đã thanh toán) hoặc Từ chối (→ hủy đơn).
-        /// </summary>
-        public async Task<BookingResult> SubmitBankTransferProofAsync(int bookingId, string? proofImageUrl, string? transactionRef, string? paymentMethod = "VirtualBank", string? note = null)
-        {
-            var booking = await _unitOfWork.Bookings.Query()
-                .Include(b => b.Court)
-                .FirstOrDefaultAsync(b => b.Id == bookingId);
-            var check = await EvaluatePayableAsync(booking);
-            if (!check.IsSuccess) return check;
-
-            booking!.PaymentStatus = PaymentStatus.AwaitingVerification;
-            booking.PaymentMethod = string.IsNullOrEmpty(paymentMethod) ? "Chuyển khoản" : paymentMethod;
-            booking.PaymentProofImage = proofImageUrl;
-            booking.PaymentTransactionRef = string.IsNullOrEmpty(transactionRef) ? $"VTB-{DateTime.UtcNow:yyyyMMddHHmmss}-{bookingId}" : transactionRef;
-            if (!string.IsNullOrEmpty(note)) booking.PaymentNote = note;
-
-            try
-            {
-                await _unitOfWork.CompleteAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                await _unitOfWork.Context.Entry(booking).ReloadAsync();
-                return BookingResult.Failure("Đơn đặt sân vừa thay đổi trạng thái (có thể đã hết hạn giữ chỗ). Vui lòng kiểm tra lại.", booking);
-            }
-
-            await _notifications.NotifyFacilityOwnerAsync(booking.Court!.FacilityId,
-                $"Cần xác nhận chuyển khoản #BK-{booking.Id}",
-                $"{booking.CustomerName} báo đã chuyển {booking.TotalAmount:N0}đ (mã GD {booking.PaymentTransactionRef}). Vui lòng kiểm tra tài khoản và xác nhận.",
-                $"/Owner/Facility/Bookings?facilityId={booking.Court.FacilityId}&status=verify",
-                "bi-shield-exclamation", "violet");
-
-            _logger.LogInformation("Khách gửi biên lai cho đơn {BookingId}, mã GD {Ref}", bookingId, booking.PaymentTransactionRef);
-            return BookingResult.Success(booking,
-                "Đã gửi biên lai chuyển khoản! Khung giờ được giữ cho bạn trong lúc chủ sân kiểm tra và xác nhận thanh toán.");
-        }
-
         /// <summary>Chủ sân xác nhận (approve = true) hoặc từ chối biên lai chuyển khoản của khách.</summary>
         public async Task<BookingResult> VerifyPaymentAsync(int bookingId, bool approve, string? reason)
         {
@@ -530,71 +491,7 @@ namespace DACN.Services
             return BookingResult.Success(booking, $"Đã từ chối biên lai và hủy đơn #BK-{bookingId}.");
         }
 
-        /// <summary>
-        /// Hủy đơn đặt sân. Khách chỉ tự hủy được trước giờ thi đấu; chủ cụm sân / Admin hủy được mọi đơn chưa hoàn thành.
-        /// Đơn đã trả tiền (hoặc đã gửi biên lai) khi hủy sẽ chuyển sang "Chờ hoàn tiền" để chủ sân hoàn lại.
-        /// </summary>
-        public async Task<BookingResult> CancelBookingAsync(int bookingId, string userId, string? reason = null)
-        {
-            var booking = await _unitOfWork.Bookings.Query()
-                .Include(b => b.Court).ThenInclude(c => c!.Facility)
-                .FirstOrDefaultAsync(b => b.Id == bookingId);
-            if (booking == null)
-            {
-                return BookingResult.Failure("Đơn đặt sân không tồn tại.");
-            }
-
-            bool isAdmin = await _unitOfWork.Context.Users.AnyAsync(u => u.Id == userId && u.Role == UserRole.Admin);
-            bool isOwner = isAdmin || (booking.Court?.Facility?.OwnerId != null && booking.Court.Facility.OwnerId == userId);
-            bool isCustomer = booking.CustomerId == userId;
-
-            if (!isOwner && !isCustomer)
-            {
-                return BookingResult.Failure("Bạn không có quyền hủy đơn đặt sân này.");
-            }
-
-            if (booking.Status == BookingStatus.Cancelled)
-            {
-                return BookingResult.Failure($"Đơn #BK-{bookingId} đã được hủy trước đó.");
-            }
-
-            if (booking.Status == BookingStatus.Completed)
-            {
-                return BookingResult.Failure($"Đơn #BK-{bookingId} đã hoàn thành, không thể hủy.");
-            }
-
-            // Khách tự hủy: được hủy bất cứ lúc nào trước giờ đá; hủy sát giờ (dưới
-            // BookingRules.FreeCancelHours tiếng) chỉ được hoàn một phần. Chủ cụm sân không bị giới hạn.
-            if (!isOwner)
-            {
-                var blockReason = BookingRules.GetCustomerCancelBlockReason(booking, DateTime.Now);
-                if (blockReason != null)
-                {
-                    return BookingResult.Failure(blockReason);
-                }
-            }
-
-            bool byCustomer = isCustomer && !isOwner;
-            int refundPercent = byCustomer ? BookingRules.CustomerRefundPercent(booking, DateTime.Now) : 100;
-            bool needsRefund = ApplyCancellation(booking, reason, cancelledByOwner: !byCustomer, refundPercent);
-            try
-            {
-                await _unitOfWork.CompleteAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                _unitOfWork.Context.ChangeTracker.Clear();
-                return BookingResult.Failure("Đơn đặt sân vừa được cập nhật ở nơi khác. Vui lòng tải lại trang và thử lại.");
-            }
-
-            await CloseLinkedMatchPostsAsync(booking);
-            await NotifyCancellationAsync(booking, byCustomer, needsRefund);
-
-            var message = needsRefund
-                ? $"Đã hủy đơn #BK-{bookingId}. Khoản {booking.RefundAmount:N0}đ đang chờ chủ sân hoàn lại — theo dõi trạng thái hoàn tiền trong Lịch đặt của tôi."
-                : $"Đã hủy đơn đặt sân #BK-{bookingId} thành công!";
-            return BookingResult.Success(booking, message);
-        }
+        // Hủy đơn + hoàn tiền tự động vào ví nằm ở PaymentService.CancelBookingAsync (PaymentService.Cancel.cs).
 
         /// <summary>
         /// Đơn đặt sân bị hủy → đóng các kèo ghép đội tạo từ đơn đó (không còn sân để chơi)

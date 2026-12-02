@@ -136,14 +136,43 @@ namespace DACN.Areas.Admin.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
-            var result = await _userManager.DeleteAsync(user);
-            if (result.Succeeded)
+            // Mỗi tài khoản đều có 1 ví ngân hàng ảo (khóa ngoại Restrict tới tài khoản).
+            // Ví đã có số dư / giao dịch là lịch sử tiền tệ => giữ lại, không xóa tài khoản.
+            var db = _unitOfWork.Context;
+            var wallet = await db.BankAccounts.FirstOrDefaultAsync(a => a.OwnerId == id);
+            if (wallet != null && (wallet.Balance != 0
+                || await db.BankTransactions.AnyAsync(t => t.FromAccountId == wallet.Id || t.ToAccountId == wallet.Id)))
             {
-                TempData["SuccessMessage"] = $"Đã xóa tài khoản {user.FullName} ({user.Email}) thành công!";
+                TempData["ErrorMessage"] = $"Không thể xóa tài khoản {user.FullName} ({user.Email}) vì ví đã có số dư hoặc lịch sử giao dịch. Hãy dùng \"Khóa tài khoản\" thay thế.";
+                return RedirectToAction(nameof(Index));
             }
-            else
+
+            // Xóa ví trống rồi xóa tài khoản trong cùng 1 transaction: lỗi giữa chừng thì không mất ví
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            try
             {
-                TempData["ErrorMessage"] = "Không thể xóa tài khoản này.";
+                if (wallet != null)
+                {
+                    db.BankAccounts.Remove(wallet);
+                    await db.SaveChangesAsync();
+                }
+
+                var result = await _userManager.DeleteAsync(user);
+                if (result.Succeeded)
+                {
+                    await transaction.CommitAsync();
+                    TempData["SuccessMessage"] = $"Đã xóa tài khoản {user.FullName} ({user.Email}) thành công!";
+                }
+                else
+                {
+                    TempData["ErrorMessage"] = "Không thể xóa tài khoản này.";
+                }
+            }
+            catch (DbUpdateException)
+            {
+                // Dữ liệu mới phát sinh cùng lúc (vd vừa đặt sân / nạp tiền): báo lỗi thay vì trang 500
+                db.ChangeTracker.Clear();
+                TempData["ErrorMessage"] = $"Không thể xóa tài khoản {user.FullName} vì tài khoản vừa phát sinh dữ liệu mới. Hãy dùng \"Khóa tài khoản\" thay thế.";
             }
 
             return RedirectToAction(nameof(Index));

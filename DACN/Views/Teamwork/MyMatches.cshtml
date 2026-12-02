@@ -55,7 +55,11 @@
                             <div class="card match-card @(isOpp ? "opponent" : "")">
                                 <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
                                     <span class="badge-soft neutral"><i class="@(post.SportType?.IconCss ?? "bi bi-activity")"></i> @post.SportType?.Name</span>
-                                    @if (pendingCount > 0)
+                                    @if (post.Status == MatchPostStatus.Cancelled)
+                                    {
+                                        <span class="badge-soft danger"><i class="bi bi-x-circle"></i> Đã hủy</span>
+                                    }
+                                    else if (pendingCount > 0)
                                     {
                                         <span class="badge-soft danger"><i class="bi bi-bell-fill"></i> @pendingCount @(isOpp ? "đội chờ chốt" : "chờ duyệt")</span>
                                     }

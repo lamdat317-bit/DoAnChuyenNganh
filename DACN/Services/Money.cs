@@ -5,10 +5,13 @@ namespace DACN.Services
     /// <summary>Định dạng tiền VND và nhãn giao dịch dùng chung cho các màn hình ví.</summary>
     public static class Money
     {
-        /// <summary>150000 → "150.000 ₫"</summary>
-        public static string Vnd(long amount) => $"{amount:N0} ₫";
+        /// <summary>
+        /// 150000 → "150.000 ₫". Giữa số và ₫ là khoảng trắng không ngắt dòng (\u00A0)
+        /// để số tiền không bị tách "3.500.000 / ₫" khi ô hẹp.
+        /// </summary>
+        public static string Vnd(long amount) => $"{amount:N0}\u00A0₫";
 
-        public static string Vnd(decimal amount) => $"{amount:N0} ₫";
+        public static string Vnd(decimal amount) => $"{amount:N0}\u00A0₫";
 
         /// <summary>Tiền đặt sân lưu decimal(18,2) nhưng luôn là số đồng chẵn: đổi sang số nguyên để chuyển tiền.</summary>
         public static long ToVnd(decimal amount)

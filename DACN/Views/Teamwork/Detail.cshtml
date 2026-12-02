@@ -26,6 +26,9 @@
     // Người xem là đội trưởng / đội đã được chốt thì thấy SĐT của nhau
     var canSeeOpponentPhone = Model.IsCreator || (opponent != null && Model.MyRequest?.Id == opponent.Id);
     bool closedForJoin = p.Status != MatchPostStatus.Open || (isOpp ? opponent != null : p.CurrentSlots >= p.TotalSlots);
+    // Kèo đã hủy theo đơn đặt sân: không mở lại, không nhận thêm người
+    bool isCancelled = p.IsCancelled();
+    var toggleBlockReason = p.ToggleStatusBlockReason(DateTime.Now);
 }
 
 <div class="page-header">
@@ -40,7 +43,11 @@
         <div class="d-flex flex-wrap gap-2 mb-2">
             <span class="badge-soft neutral"><i class="@(p.SportType?.IconCss ?? "bi bi-activity")"></i> @p.SportType?.Name</span>
             <span class="badge-soft @(isTeam ? "success" : "accent")">@(isTeam ? "Tìm đồng đội" : "Tìm đối · đội gặp đội")</span>
-            @if (isOpp && opponent != null)
+            @if (isCancelled)
+            {
+                <span class="badge-soft danger"><i class="bi bi-x-circle"></i> Đã hủy</span>
+            }
+            else if (isOpp && opponent != null)
             {
                 <span class="badge-soft success"><i class="bi bi-shield-check"></i> Đã có đối</span>
             }
@@ -161,7 +168,7 @@
                 <div class="panel-body">
                     <div class="row g-2">
                         <div class="col-md-6">
-                            <div class="court-row" style="background: var(--warning-50); border-color: #fde68a;">
+                            <div class="court-row" style="background: var(--warning-50); border-color: rgba(245, 158, 11, .35);">
                                 <span class="avatar" style="background:#fde68a;color:#92400e">@Ini(p.Creator?.FullName)</span>
                                 <div class="min-w-0">
                                     <div class="fw-semibold text-ink text-truncate">@(p.Creator?.FullName ?? "Đội trưởng")</div>
@@ -229,7 +236,7 @@
                                     <form asp-action="ApproveRequest" method="post">
                                         <input type="hidden" name="requestId" value="@req.Id" />
                                         <input type="hidden" name="accept" value="true" />
-                                        <button type="submit" class="btn btn-primary btn-sm" disabled="@(opponent != null)"><i class="bi bi-shield-check me-1"></i>Chốt đối</button>
+                                        <button type="submit" class="btn btn-primary btn-sm" disabled="@(opponent != null || isCancelled)"><i class="bi bi-shield-check me-1"></i>Chốt đối</button>
                                     </form>
                                     <form asp-action="ApproveRequest" method="post">
                                         <input type="hidden" name="requestId" value="@req.Id" />
@@ -272,7 +279,7 @@
                                     <form asp-action="ApproveRequest" method="post">
                                         <input type="hidden" name="requestId" value="@req.Id" />
                                         <input type="hidden" name="accept" value="true" />
-                                        <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-check-lg me-1"></i>Duyệt</button>
+                                        <button type="submit" class="btn btn-primary btn-sm" disabled="@isCancelled"><i class="bi bi-check-lg me-1"></i>Duyệt</button>
                                     </form>
                                     <form asp-action="ApproveRequest" method="post">
                                         <input type="hidden" name="requestId" value="@req.Id" />
@@ -293,7 +300,11 @@
                     @if (Model.IsCreator)
                     {
                         <div class="alert alert-info small"><i class="bi bi-info-circle me-1"></i>Bạn là đội trưởng của kèo này.</div>
-                        @if (!(isOpp && opponent != null))
+                        @if (toggleBlockReason != null)
+                        {
+                            <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle me-1"></i>@toggleBlockReason</div>
+                        }
+                        else if (!(isOpp && opponent != null))
                         {
                             <form asp-action="TogglePostStatus" method="post" class="mb-2">
                                 <input type="hidden" name="id" value="@p.Id" />

@@ -29,5 +29,40 @@ namespace DACN.Services
 
         public static string TeamDisplayName(this MatchJoinRequest r) =>
             !string.IsNullOrWhiteSpace(r.TeamName) ? r.TeamName : $"Đội của {r.User?.FullName ?? "người chơi"}";
+
+        /// <summary>Kèo đã bị hủy: tự hủy theo đơn đặt sân, hoặc đơn đặt sân gắn với kèo đã bị hủy.</summary>
+        public static bool IsCancelled(this MatchPost p) =>
+            p.Status == MatchPostStatus.Cancelled || p.Booking?.Status == BookingStatus.Cancelled;
+
+        /// <summary>Thời điểm bắt đầu trận (giờ địa phương).</summary>
+        public static DateTime StartsAt(this MatchPost p) => p.MatchDate.ToDateTime(TimeOnly.MinValue) + p.StartTime;
+
+        /// <summary>
+        /// Lý do đội trưởng KHÔNG được bấm Đóng / Mở lại kèo; null nếu được phép.
+        /// - Kèo đã hủy (đơn đặt sân bị hủy) thì không mở lại được: không còn sân để chơi.
+        /// - Kèo đã tới giờ thi đấu thì không mở lại để nhận thêm người.
+        /// </summary>
+        public static string? ToggleStatusBlockReason(this MatchPost p, DateTime nowLocal)
+        {
+            if (p.IsCancelled())
+                return "Kèo này đã bị hủy vì đơn đặt sân đã hủy nên không thể mở lại. Hãy đặt sân mới rồi tạo kèo khác.";
+            if (p.Status != MatchPostStatus.Open && p.StartsAt() <= nowLocal)
+                return "Kèo đã tới giờ thi đấu nên không thể mở lại để nhận thêm người.";
+            return null;
+        }
+
+        /// <summary>
+        /// Lỗi thời gian bắt đầu khi đăng kèo mới; null nếu hợp lệ.
+        /// Trả về cả tên ô bị lỗi (MatchDate / StartTime) để form hiện lỗi đúng chỗ.
+        /// Kèo đăng cho hôm nay mà giờ bắt đầu đã qua sẽ không hiện ở sảnh và không ai xin vào được.
+        /// </summary>
+        public static (string Field, string Message)? NewPostStartError(DateOnly matchDate, TimeSpan startTime, DateTime nowLocal)
+        {
+            if (matchDate < DateOnly.FromDateTime(nowLocal))
+                return ("MatchDate", "Ngày thi đấu không được ở quá khứ.");
+            if (matchDate.ToDateTime(TimeOnly.MinValue) + startTime <= nowLocal)
+                return ("StartTime", $"Giờ bắt đầu {BookingRules.Hm(startTime)} hôm nay đã qua (bây giờ là {nowLocal:HH:mm}). Vui lòng chọn giờ muộn hơn hoặc ngày khác.");
+            return null;
+        }
     }
 }

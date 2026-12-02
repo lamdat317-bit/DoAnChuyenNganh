@@ -245,6 +245,24 @@
         document.dispatchEvent(new CustomEvent('sb:themechange', { detail: next }));
     });
 
+    // ---------- Dải cuộn ngang: đưa mục đang chọn vào giữa + mờ mép còn nội dung ----------
+    var scrollStrips = document.querySelectorAll('.manage-nav, .chip-scroll, .nav-tabs-clean, .date-strip');
+    function updateFade(el) {
+        var max = el.scrollWidth - el.clientWidth;
+        el.classList.toggle('fade-l', max > 4 && el.scrollLeft > 4);
+        el.classList.toggle('fade-r', max > 4 && max - el.scrollLeft > 4);
+    }
+    scrollStrips.forEach(function (el) {
+        var active = el.querySelector('.active');
+        if (active && el.scrollWidth > el.clientWidth) {
+            var a = active.getBoundingClientRect(), r = el.getBoundingClientRect();
+            el.scrollLeft += (a.left + a.width / 2) - (r.left + r.width / 2);
+        }
+        updateFade(el);
+        el.addEventListener('scroll', function () { updateFade(el); }, { passive: true });
+    });
+    window.addEventListener('resize', function () { scrollStrips.forEach(updateFade); });
+
     // ---------- Bootstrap tooltip (nếu có) ----------
     if (window.bootstrap && bootstrap.Tooltip) {
         document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) { new bootstrap.Tooltip(el); });
