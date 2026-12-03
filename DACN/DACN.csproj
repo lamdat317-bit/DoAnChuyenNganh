@@ -9,6 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Cấu hình email Admin lưu trên web (có mật khẩu): không publish, không làm dotnet watch khởi động lại khi lưu -->
+    <Content Update="smtp.local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" Watch="false" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="8.0.11" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.11" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.11" />

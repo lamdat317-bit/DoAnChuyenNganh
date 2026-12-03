@@ -1,0 +1,130 @@
+@model DACN.Services.SmtpSettings
+@{
+    ViewData["Title"] = "Cấu hình email";
+    bool hasPassword = ViewBag.HasPassword == true;
+    string? testTo = ViewBag.TestTo as string;
+    string? configError = ViewBag.ConfigError as string;
+}
+
+<div class="page-header">
+    <div class="container-xxl">
+        <span class="eyebrow">Quản trị hệ thống</span>
+        <h1>Cấu hình email</h1>
+        <p class="sub">Kết nối tài khoản email thật (Gmail...) để gửi email đặt lại mật khẩu, xác nhận thanh toán, hoàn tiền, nhắc lịch chơi.</p>
+        <partial name="_ManageNav" />
+    </div>
+</div>
+
+<div class="container-xxl">
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="panel">
+                <div class="panel-header">
+                    <h5 class="panel-title"><i class="bi bi-envelope-at"></i> Máy chủ gửi mail (SMTP)</h5>
+                    @if (Model.IsConfigured && configError != null)
+                    {
+                        <span class="badge text-bg-danger"><i class="bi bi-exclamation-circle me-1"></i>Chưa gửi được</span>
+                    }
+                    else if (Model.IsConfigured)
+                    {
+                        <span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>Đang gửi email thật</span>
+                    }
+                    else
+                    {
+                        <span class="badge text-bg-warning"><i class="bi bi-pause-circle me-1"></i>Chưa gửi email thật</span>
+                    }
+                </div>
+                <div class="panel-body">
+                    @if (Model.IsConfigured && configError != null)
+                    {
+                        <div class="alert alert-danger small"><i class="bi bi-exclamation-triangle me-1"></i>@configError Email vẫn chỉ được lưu trong Hộp thư cho tới khi sửa xong.</div>
+                    }
+                    <form asp-action="Index" method="post" autocomplete="off">
+                        <div class="mb-3">
+                            <button type="button" class="btn btn-light btn-sm" id="presetGmail"><i class="bi bi-google me-1"></i>Điền sẵn cho Gmail</button>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-sm-8">
+                                <label class="form-label" asp-for="Host">Máy chủ SMTP</label>
+                                <input asp-for="Host" class="form-control font-monospace" placeholder="smtp.gmail.com" />
+                                <div class="form-text">Để trống = tắt gửi email thật (email chỉ lưu trong Hộp thư).</div>
+                            </div>
+                            <div class="col-sm-4">
+                                <label class="form-label" asp-for="Port">Cổng</label>
+                                <input asp-for="Port" type="number" min="1" max="65535" class="form-control font-monospace" />
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" asp-for="EnableSsl" />
+                                    <label class="form-check-label" asp-for="EnableSsl">Bật SSL/TLS (STARTTLS) <span class="text-muted small">— Gmail bắt buộc</span></label>
+                                </div>
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label" asp-for="User">Tài khoản (địa chỉ Gmail)</label>
+                                <input asp-for="User" class="form-control" placeholder="tenban@gmail.com" autocomplete="off" />
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label" asp-for="Password">Mật khẩu ứng dụng</label>
+                                <input asp-for="Password" type="password" class="form-control font-monospace" autocomplete="new-password"
+                                       placeholder="@(hasPassword ? "•••• đã lưu — để trống để giữ" : "16 chữ cái, vd abcd efgh ijkl mnop")" />
+                                @if (hasPassword)
+                                {
+                                    <div class="form-check mt-1">
+                                        <input class="form-check-input" type="checkbox" name="clearPassword" value="true" id="clearPassword" />
+                                        <label class="form-check-label small text-muted" for="clearPassword">Xóa mật khẩu đã lưu</label>
+                                    </div>
+                                }
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label" asp-for="From">Địa chỉ người gửi <span class="text-muted small">(tùy chọn)</span></label>
+                                <input asp-for="From" class="form-control" placeholder="Để trống = dùng địa chỉ Tài khoản" />
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label" asp-for="FromName">Tên người gửi</label>
+                                <input asp-for="FromName" class="form-control" placeholder="DatSan247" />
+                            </div>
+                        </div>
+
+                        <hr class="my-4" />
+
+                        <div class="mb-3">
+                            <label class="form-label" for="testTo">Gửi thư thử tới</label>
+                            <input type="email" name="testTo" id="testTo" class="form-control" value="@testTo" placeholder="email nhận thư thử" />
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="submit" name="submit" value="save" class="btn btn-primary"><i class="bi bi-save me-1"></i>Lưu cấu hình</button>
+                            <button type="submit" name="submit" value="test" class="btn btn-light"><i class="bi bi-send me-1"></i>Lưu &amp; gửi thư thử</button>
+                            <a asp-controller="Facilities" asp-action="Emails" class="btn btn-link ms-auto"><i class="bi bi-envelope me-1"></i>Xem Hộp thư</a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="panel">
+                <div class="panel-header"><h5 class="panel-title"><i class="bi bi-question-circle"></i> Cách lấy Mật khẩu ứng dụng Gmail</h5></div>
+                <div class="panel-body small">
+                    <ol class="ps-3 mb-3 d-grid gap-2">
+                        <li>Đăng nhập Gmail dùng để gửi, mở <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener">Xác minh 2 bước</a> và <strong>bật</strong> lên (bắt buộc).</li>
+                        <li>Mở <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Mật khẩu ứng dụng</a>, đặt tên vd <span class="kbd-tag">DatSan247</span> rồi bấm <strong>Tạo</strong>.</li>
+                        <li>Google hiện mật khẩu <strong>16 chữ cái</strong> (dạng <span class="kbd-tag">abcd efgh ijkl mnop</span>) — chép và dán vào ô <em>Mật khẩu ứng dụng</em>.</li>
+                        <li>Bấm <em>Điền sẵn cho Gmail</em>, nhập địa chỉ Gmail ở ô Tài khoản, rồi <em>Lưu &amp; gửi thư thử</em>.</li>
+                    </ol>
+                    <div class="alert alert-warning mb-3"><i class="bi bi-shield-lock me-1"></i>Không dùng mật khẩu đăng nhập Gmail thường — Google sẽ từ chối. Gmail giới hạn khoảng 500 thư/ngày.</div>
+                    <div class="alert alert-info mb-0"><i class="bi bi-file-earmark-lock me-1"></i>Cấu hình được lưu ở file <span class="kbd-tag">smtp.local.json</span> trong thư mục dự án. File này đã nằm trong <span class="kbd-tag">.gitignore</span> nên mật khẩu không bị đẩy lên GitHub.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        document.getElementById('presetGmail').addEventListener('click', function () {
+            document.getElementById('Host').value = 'smtp.gmail.com';
+            document.getElementById('Port').value = '587';
+            document.getElementById('EnableSsl').checked = true;
+            document.getElementById('User').focus();
+        });
+    </script>
+}

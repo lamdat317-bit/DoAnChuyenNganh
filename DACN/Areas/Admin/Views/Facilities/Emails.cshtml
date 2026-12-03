@@ -19,7 +19,7 @@
     {
         <div class="alert alert-warning small">
             <i class="bi bi-exclamation-triangle me-1"></i>Chưa cấu hình SMTP nên email <strong>chưa được gửi thật</strong>, chỉ lưu lại ở đây.
-            Điền mục <span class="kbd-tag">"Smtp"</span> trong <span class="kbd-tag">appsettings.json</span> (vd Gmail: Host <em>smtp.gmail.com</em>, Port 587, User là địa chỉ Gmail, Password là <em>Mật khẩu ứng dụng</em>) rồi chạy lại để gửi email thật.
+            Vào <a asp-controller="Mail" asp-action="Index" class="alert-link">Cấu hình email</a> để nhập tài khoản Gmail + <em>Mật khẩu ứng dụng</em> và gửi thư thử — không cần chạy lại ứng dụng.
         </div>
     }
     <div class="row g-3">

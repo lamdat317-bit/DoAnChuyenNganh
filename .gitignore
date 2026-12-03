@@ -4,3 +4,6 @@ obj/
 *.user
 # File người dùng tải lên khi chạy app (biên lai cũ đã được chuyển vào SQL)
 **/wwwroot/uploads/
+
+# Cấu hình gửi email thật (chứa mật khẩu ứng dụng Gmail) — không đẩy lên Git
+**/smtp.local.json

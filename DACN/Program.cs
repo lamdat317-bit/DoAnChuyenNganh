@@ -15,6 +15,10 @@ System.Globalization.CultureInfo.CurrentCulture = appCulture;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Cấu hình gửi email thật (Gmail SMTP...) do Admin nhập ở Quản trị → Cấu hình email.
+// File nằm trong .gitignore (chứa mật khẩu ứng dụng) và được nạp sau cùng nên ghi đè mục "Smtp" của appsettings.json.
+builder.Configuration.AddJsonFile(SmtpSettingsStore.FileName, optional: true, reloadOnChange: true);
+
 // 1. Cấu hình Database Connection & Entity Framework Core
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") 
     ?? "Server=(localdb)\\mssqllocaldb;Database=SportBookingDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
@@ -76,6 +80,7 @@ builder.Services.AddScoped<DACN.Services.Assistant.SportAssistant>();
 // Thông báo (trong app + Telegram chủ sân + email SMTP) và vòng đời đơn (tự hoàn thành, nhắc lịch)
 builder.Services.AddHttpClient("telegram", c => c.Timeout = TimeSpan.FromSeconds(8));
 builder.Services.AddScoped<IAppEmailSender, SmtpEmailSender>();
+builder.Services.AddSingleton<SmtpSettingsStore>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<BookingLifecycleService>();
 

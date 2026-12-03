@@ -11,18 +11,20 @@ namespace DACN.Services
 {
     public interface IAppEmailSender
     {
-        /// <summary>True khi đã cấu hình SMTP trong appsettings.json (mục "Smtp").</summary>
+        /// <summary>True khi cấu hình SMTP đã đủ để gửi (Quản trị → Cấu hình email, hoặc mục "Smtp" trong appsettings.json).</summary>
         bool IsConfigured { get; }
+
+        /// <summary>Lỗi của lần gửi gần nhất (tiếng Việt, kèm chi tiết gốc); null nếu gửi thành công.</summary>
+        string? LastError { get; }
 
         /// <summary>Lưu email vào bảng EmailMessages và gửi qua SMTP nếu đã cấu hình. Trả về true nếu gửi thành công.</summary>
         Task<bool> SendAsync(string to, string subject, string htmlBody);
     }
 
     /// <summary>
-    /// Gửi email qua SMTP (vd Gmail: smtp.gmail.com, cổng 587, dùng "Mật khẩu ứng dụng").
-    /// Cấu hình trong appsettings.json:
-    /// "Smtp": { "Host": "smtp.gmail.com", "Port": 587, "User": "...", "Password": "...", "From": "...", "FromName": "DatSan247" }
-    /// Chưa cấu hình thì email chỉ được lưu lại trong bảng EmailMessages (Admin xem tại Quản trị → Hộp thư hệ thống).
+    /// Gửi email thật qua SMTP (vd Gmail: smtp.gmail.com, cổng 587, dùng "Mật khẩu ứng dụng").
+    /// Admin cấu hình tại Quản trị → Cấu hình email (lưu vào smtp.local.json, không đẩy lên Git).
+    /// Chưa cấu hình thì email chỉ được lưu lại trong bảng EmailMessages (Admin xem tại Quản trị → Hộp thư).
     /// </summary>
     public class SmtpEmailSender : IAppEmailSender
     {
@@ -37,41 +39,54 @@ namespace DACN.Services
             _logger = logger;
         }
 
-        public bool IsConfigured => Setting("Smtp:Host") != null;
+        // Đọc lại mỗi lần để nhận ngay cấu hình Admin vừa lưu
+        private SmtpSettings Settings => SmtpSettings.FromConfiguration(_config);
 
-        /// <summary>Giá trị cấu hình đã bỏ khoảng trắng; chuỗi rỗng trả về null.</summary>
-        private string? Setting(string key)
-        {
-            var value = _config[key];
-            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-        }
+        // Có máy chủ nhưng thiếu mật khẩu / sai cổng... thì chưa tính là gửi được
+        public bool IsConfigured => Settings is { IsConfigured: true } s && s.Validate() == null;
+
+        public string? LastError { get; private set; }
 
         public async Task<bool> SendAsync(string to, string subject, string htmlBody)
         {
-            var log = new EmailMessage { To = to, Subject = subject, HtmlBody = htmlBody };
+            var log = new EmailMessage
+            {
+                To = to.Length > 256 ? to[..256] : to,
+                Subject = subject.Length > 250 ? subject[..250] : subject,
+                HtmlBody = htmlBody
+            };
             _context.EmailMessages.Add(log);
 
-            if (IsConfigured)
+            var s = Settings;
+            if (!s.IsConfigured)
+            {
+                log.Error = "Chưa cấu hình SMTP — email chỉ được lưu trong hệ thống.";
+            }
+            else if (s.Validate() is { } invalid)
+            {
+                log.Error = "Cấu hình email sai: " + invalid;
+            }
+            else
             {
                 try
                 {
-                    // Ô để trống ("") trong appsettings.json được coi như chưa điền: From trống thì gửi bằng địa chỉ ở User
-                    var from = Setting("Smtp:From") ?? Setting("Smtp:User") ?? "no-reply@datsan247.vn";
                     using var message = new MailMessage
                     {
-                        From = new MailAddress(from, Setting("Smtp:FromName") ?? "DatSan247"),
+                        From = new MailAddress(s.FromAddress, s.FromName),
                         Subject = subject,
                         Body = htmlBody,
-                        IsBodyHtml = true
+                        IsBodyHtml = true,
+                        BodyEncoding = System.Text.Encoding.UTF8,
+                        SubjectEncoding = System.Text.Encoding.UTF8
                     };
                     message.To.Add(to);
 
-                    using var client = new SmtpClient(Setting("Smtp:Host"), int.TryParse(_config["Smtp:Port"], out var port) ? port : 587)
+                    using var client = new SmtpClient(s.Host, s.Port)
                     {
-                        EnableSsl = !string.Equals(Setting("Smtp:EnableSsl"), "false", StringComparison.OrdinalIgnoreCase),
-                        Credentials = Setting("Smtp:User") is { } user
-                            ? new NetworkCredential(user, _config["Smtp:Password"])
-                            : null,
+                        EnableSsl = s.EnableSsl,
+                        DeliveryMethod = SmtpDeliveryMethod.Network,
+                        UseDefaultCredentials = false,
+                        Credentials = s.User != null ? new NetworkCredential(s.User, s.Password) : null,
                         Timeout = 15000
                     };
                     await client.SendMailAsync(message);
@@ -79,15 +94,12 @@ namespace DACN.Services
                 }
                 catch (Exception ex)
                 {
-                    log.Error = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
+                    log.Error = SmtpSettings.FriendlyError(ex);
                     _logger.LogWarning(ex, "Không gửi được email tới {To}", to);
                 }
             }
-            else
-            {
-                log.Error = "Chưa cấu hình SMTP — email chỉ được lưu trong hệ thống.";
-            }
 
+            LastError = log.Sent ? null : log.Error;
             await _context.SaveChangesAsync();
             return log.Sent;
         }
