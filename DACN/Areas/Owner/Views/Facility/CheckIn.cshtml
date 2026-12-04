@@ -6,6 +6,7 @@
     var booking = ViewBag.Booking as DACN.Models.Booking;
     bool notFound = ViewBag.NotFound is bool nf && nf;
     bool badFormat = ViewBag.BadFormat is bool bf && bf;
+    bool justCheckedIn = ViewBag.JustCheckedIn is bool jc && jc;
     var todayCheckIns = (List<DACN.Models.Booking>)ViewBag.TodayCheckIns;
     int todayExpected = (int)ViewBag.TodayExpected;
     var today = DateOnly.FromDateTime(DateTime.Now);
@@ -96,11 +97,12 @@
             {
                 var isCancelled = booking.Status == BookingStatus.Cancelled;
                 var already = booking.CheckedInAt != null;
+                var justDone = already && justCheckedIn; // vừa check-in xong ở lượt này, không phải vé bị dùng lại
                 var isToday = booking.BookingDate == today;
                 var startAt = BookingRules.StartsAt(booking);
                 var endAt = booking.BookingDate.ToDateTime(TimeOnly.FromTimeSpan(booking.EndTime));
                 var isPaid = booking.PaymentStatus == PaymentStatus.Paid;
-                var tone = isCancelled ? "is-bad" : already ? "is-warn" : (!isToday || !isPaid) ? "is-warn" : "is-ok";
+                var tone = isCancelled ? "is-bad" : justDone ? "is-ok" : already ? "is-warn" : (!isToday || !isPaid) ? "is-warn" : "is-ok";
 
                 var warnings = new List<string>();
                 if (!isCancelled && !already)
@@ -118,6 +120,10 @@
                         @if (isCancelled)
                         {
                             <i class="bi bi-x-octagon-fill"></i><div><div class="fw-bold fs-5">Vé đã bị hủy</div><div class="small">Không cho vào sân.</div></div>
+                        }
+                        else if (justDone)
+                        {
+                            <i class="bi bi-check-circle-fill"></i><div><div class="fw-bold fs-5">Check-in thành công</div><div class="small">Lúc @booking.CheckedInAt!.Value.ToLocalTime().ToString("HH:mm dd/MM/yyyy"). Mời khách vào sân.</div></div>
                         }
                         else if (already)
                         {

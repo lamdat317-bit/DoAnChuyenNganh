@@ -622,6 +622,11 @@ namespace DACN.Areas.Owner.Controllers
                 ViewBag.Booking = booking;
                 ViewBag.NotFound = booking == null;
                 ViewBag.BadFormat = normalized == null;
+                // Vừa bấm "Xác nhận check-in" xong → hiện "Check-in thành công" thay vì cảnh báo "đã check-in trước đó".
+                // TempData chỉ đọc được 1 lần nên tải lại trang / quét lại vé sau đó vẫn cảnh báo vé đã dùng.
+                ViewBag.JustCheckedIn = booking != null
+                                        && int.TryParse(TempData["JustCheckedIn"]?.ToString(), out var justId)
+                                        && justId == booking.Id;
             }
 
             ViewBag.TodayCheckIns = await _unitOfWork.Bookings.Query()
@@ -662,6 +667,7 @@ namespace DACN.Areas.Owner.Controllers
                 try
                 {
                     await _unitOfWork.CompleteAsync();
+                    TempData["JustCheckedIn"] = booking.Id;
                     TempData["SuccessMessage"] = $"Đã check-in vé #BK-{booking.Id} · {booking.CustomerName ?? "Khách"} · {booking.Court.Name} · {booking.BookingDate:dd/MM/yyyy} {BookingRules.Hm(booking.StartTime)}–{BookingRules.Hm(booking.EndTime)}.";
                 }
                 catch (DbUpdateConcurrencyException)
