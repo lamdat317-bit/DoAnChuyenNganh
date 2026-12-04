@@ -23,8 +23,11 @@ builder.Configuration.AddJsonFile(SmtpSettingsStore.FileName, optional: true, re
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") 
     ?? "Server=(localdb)\\mssqllocaldb;Database=SportBookingDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
 
+// Ghi rõ kiểu truy vấn mặc định (SingleQuery, như trước) để EF không cảnh báo mỗi lần Include nhiều danh sách.
+// Truy vấn nào nặng thì tự gọi .AsSplitQuery() (đã dùng ở FacilityService, SportAssistant).
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(connectionString));
+    options.UseSqlServer(connectionString,
+        sql => sql.UseQuerySplittingBehavior(QuerySplittingBehavior.SingleQuery)));
 
 // 2. Cấu hình ASP.NET Core Identity
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>

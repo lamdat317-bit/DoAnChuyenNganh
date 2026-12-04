@@ -186,6 +186,20 @@ namespace DACN.Services
                     $"{b.CustomerName} đã thanh toán {Money.Vnd(amount)}. Tiền đã vào ví của bạn (GD #{txn.Id}).",
                     $"/Owner/Facility/Bookings?q={bookingId}", "bi-wallet2", "green"));
 
+                // Gửi vé điện tử cho khách (thông báo trên web + email thật nếu Admin đã cấu hình SMTP)
+                await NotifySafeAsync(async () =>
+                {
+                    var place = await _db.Courts.Where(c => c.Id == b.CourtId)
+                        .Select(c => new { Court = c.Name, Facility = c.Facility!.Name, c.Facility.Address })
+                        .FirstAsync();
+                    await _notifications.NotifyUserAsync(userId,
+                        $"Đặt sân thành công · Vé #BK-{bookingId}",
+                        $"{place.Facility} · {place.Court} · {b.BookingDate:dd/MM/yyyy} {BookingRules.Hm(b.StartTime)}–{BookingRules.Hm(b.EndTime)}. " +
+                        $"Đã thanh toán {Money.Vnd(amount)} qua ví (GD #{txn.Id}). " +
+                        $"Mã vé: {TicketCode.Pretty(b.CheckInCode)} — đưa mã này cho nhân viên sân khi đến. Địa chỉ: {place.Address}",
+                        $"/Booking/Confirmation?bookingId={bookingId}", "bi-ticket-perforated", "green", sendEmail: true);
+                });
+
                 return new PaymentResult(true, $"Thanh toán thành công {Money.Vnd(amount)}! Số dư còn lại: {Money.Vnd(txn.FromBalanceAfter ?? 0)}.")
                 {
                     TransactionId = txn.Id
