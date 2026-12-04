@@ -1,0 +1,11 @@
+{
+  "Smtp": {
+    "Host": "smtp.gmail.com",
+    "Port": 587,
+    "EnableSsl": true,
+    "User": "lamdat317@gmail.com",
+    "Password": "muci okzp vzuo oeqp",
+    "From": "",
+    "FromName": "DatSan247"
+  }
+}
