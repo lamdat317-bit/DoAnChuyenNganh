@@ -106,6 +106,7 @@ namespace DACN.Services
             var candidates = await _context.Bookings
                 .Include(b => b.Court).ThenInclude(c => c!.Facility)
                 .Where(b => b.ReminderSentAt == null
+                         && !b.IsCounterBooking // đơn đặt tại quầy: CustomerId là chủ sân, không nhắc lịch
                          && (b.BookingDate == today || b.BookingDate == tomorrow)
                          && b.Status != BookingStatus.Cancelled
                          && b.Status != BookingStatus.Completed

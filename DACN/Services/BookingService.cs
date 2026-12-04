@@ -737,6 +737,7 @@ namespace DACN.Services
             int released = await _unitOfWork.Context.Bookings
                 .Where(b => b.Status == BookingStatus.Pending
                          && b.PaymentStatus == PaymentStatus.Unpaid
+                         && b.CheckedInAt == null // khách đã vào sân (trả tiền tại quầy) thì không nhả sân
                          && b.CreatedAt < threshold)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(b => b.Status, BookingStatus.Cancelled)

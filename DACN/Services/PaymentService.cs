@@ -179,6 +179,13 @@ namespace DACN.Services
                     .SetProperty(x => x.PaymentMethod, "Ví DatSan247")
                     .SetProperty(x => x.PaymentTransactionRef, $"GD{txn.Id}"));
 
+                // Sắp tới giờ chơi: mail vé gửi ngay bên dưới đã đủ thông tin → đánh dấu đã nhắc để không gửi thêm mail "nhắc lịch" trùng
+                if (BookingRules.StartsAt(b) - LocalNow <= TimeSpan.FromHours(BookingLifecycleService.ReminderHours))
+                {
+                    await _db.Bookings.Where(x => x.Id == bookingId && x.ReminderSentAt == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReminderSentAt, now));
+                }
+
                 await tx.CommitAsync();
 
                 await NotifySafeAsync(async () => await _notifications.NotifyFacilityOwnerAsync(await FacilityIdOf(b.CourtId),
