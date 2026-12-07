@@ -9,7 +9,11 @@
     // Ví ngân hàng ảo
     var wallet = (DACN.Models.BankAccount)ViewBag.Wallet;
     var isOwnBooking = ViewBag.IsOwnBooking == true;
-    var amount = Money.ToVnd(Model.TotalAmount);
+    // Đặt nhiều sân: các đơn cùng nhóm được thanh toán chung 1 lần
+    var group = (ViewBag.GroupBookings as List<DACN.Models.Booking>) ?? new List<DACN.Models.Booking> { Model };
+    if (!group.Any(g => g.Id == Model.Id)) group.Insert(0, Model);
+    var isGroup = group.Count > 1;
+    var amount = group.Sum(g => Money.ToVnd(g.TotalAmount));
     var enough = wallet.Balance >= amount;
     var shortfall = Math.Max(0, amount - wallet.Balance);
     var otp = TempData["PaymentOtp"] as string;
@@ -34,8 +38,8 @@
         </nav>
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div>
-                <h1>Thanh toán đơn #BK-@Model.Id</h1>
-                <p class="sub">Thanh toán bằng ví DatSan247, xác nhận bằng mã OTP. Tiền chuyển thẳng cho chủ sân.</p>
+                <h1>@(isGroup ? $"Thanh toán {group.Count} sân · nhóm {Model.GroupCode}" : $"Thanh toán đơn #BK-{Model.Id}")</h1>
+                <p class="sub">Thanh toán bằng ví DatSan247, xác nhận bằng mã OTP@(isGroup ? " (1 mã cho cả nhóm)" : ""). Tiền chuyển thẳng cho chủ sân.</p>
             </div>
             <div class="countdown-badge fs-6" title="Thời gian giữ chỗ còn lại">
                 <i class="bi bi-stopwatch"></i> Còn <span id="countdownTimer">@initialTimerDisplay</span>
@@ -127,7 +131,7 @@
             <div class="panel sticky-side">
                 <div class="panel-header">
                     <h5 class="panel-title"><i class="bi bi-receipt"></i> Tóm tắt đơn</h5>
-                    <span class="kbd-tag">#BK-@Model.Id</span>
+                    <span class="kbd-tag">@(isGroup ? $"Nhóm {Model.GroupCode}" : $"#BK-{Model.Id}")</span>
                 </div>
                 <div class="panel-body">
                     <div class="d-flex gap-3 align-items-start mb-3">
@@ -137,9 +141,24 @@
                             <div class="small text-muted">@(Model.Court?.Facility?.Address ?? "")</div>
                         </div>
                     </div>
-                    <div class="summary-row"><span class="k">Sân</span><span class="v">@(Model.Court?.Name ?? "Sân") · @(Model.Court?.Facility?.SportType?.Name ?? "")</span></div>
-                    <div class="summary-row"><span class="k">Ngày</span><span class="v">@Model.BookingDate.ToString("dddd, dd/MM/yyyy", vi)</span></div>
-                    <div class="summary-row"><span class="k">Giờ</span><span class="v text-success">@DACN.Services.BookingRules.Hm(Model.StartTime) – @DACN.Services.BookingRules.Hm(Model.EndTime)</span></div>
+                    @if (isGroup)
+                    {
+                        <div class="summary-row"><span class="k">Ngày</span><span class="v">@Model.BookingDate.ToString("dddd, dd/MM/yyyy", vi)</span></div>
+                        <div class="small text-muted mt-2 mb-1">@group.Count sân · @(Model.Court?.Facility?.SportType?.Name ?? "")</div>
+                        @foreach (var g in group)
+                        {
+                            <div class="summary-row">
+                                <span class="k"><span class="fw-semibold text-ink">@(g.Court?.Name ?? "Sân")</span> · <span class="text-success">@DACN.Services.BookingRules.Hm(g.StartTime)–@DACN.Services.BookingRules.Hm(g.EndTime)</span><span class="d-block small">#BK-@g.Id</span></span>
+                                <span class="v">@g.TotalAmount.ToString("N0")đ</span>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="summary-row"><span class="k">Sân</span><span class="v">@(Model.Court?.Name ?? "Sân") · @(Model.Court?.Facility?.SportType?.Name ?? "")</span></div>
+                        <div class="summary-row"><span class="k">Ngày</span><span class="v">@Model.BookingDate.ToString("dddd, dd/MM/yyyy", vi)</span></div>
+                        <div class="summary-row"><span class="k">Giờ</span><span class="v text-success">@DACN.Services.BookingRules.Hm(Model.StartTime) – @DACN.Services.BookingRules.Hm(Model.EndTime)</span></div>
+                    }
                     <div class="summary-row"><span class="k">Người đặt</span><span class="v">@(Model.CustomerName ?? Model.Customer?.FullName ?? "Khách")</span></div>
                     <div class="summary-row"><span class="k">Điện thoại</span><span class="v">@(Model.CustomerPhone ?? Model.Customer?.PhoneNumber ?? "—")</span></div>
                     @if (Model.ServiceDetails != null && Model.ServiceDetails.Any())
@@ -151,7 +170,7 @@
                     }
                     <div class="d-flex justify-content-between align-items-center p-3 rounded-3 mt-3" style="background: var(--brand-50); border: 1px solid var(--brand-100);">
                         <span class="fw-semibold text-ink">Tổng thanh toán</span>
-                        <span class="price fs-4">@Model.TotalAmount.ToString("N0")đ</span>
+                        <span class="price fs-4">@amount.ToString("N0")đ</span>
                     </div>
                     <a asp-action="MyBookings" class="btn btn-light w-100 mt-3"><i class="bi bi-clock me-1"></i> Thanh toán sau</a>
                     <div class="small text-muted text-center mt-2">Quá thời gian giữ chỗ, đơn sẽ tự hủy để nhường sân cho người khác.</div>

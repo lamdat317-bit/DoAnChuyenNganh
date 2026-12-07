@@ -72,7 +72,8 @@ namespace DACN.Services
             var existing = await _db.BankAccounts.FirstOrDefaultAsync(a => a.OwnerId == userId);
             var role = await _db.Users.Where(u => u.Id == userId).Select(u => (UserRole?)u.Role).FirstOrDefaultAsync()
                        ?? throw new BankException("Người dùng không tồn tại.");
-            var type = role == UserRole.FacilityOwner ? BankOwnerType.CourtOwner : BankOwnerType.User;
+            // Tiền khách trả vào ví Chủ sân (chủ cụm sân); Quản lý sân chỉ vận hành nên ví là ví cá nhân
+            var type = role == UserRole.Owner ? BankOwnerType.CourtOwner : BankOwnerType.User;
 
             if (existing != null)
             {
@@ -207,11 +208,16 @@ namespace DACN.Services
                 _db.BankTransactions.Add(txn);
                 await _db.SaveChangesAsync();
 
-                // Số dư đã đổi bằng ExecuteUpdate (bỏ qua bộ nhớ đệm của EF): cập nhật lại entity đang được theo dõi nếu có
+                // Số dư đã đổi bằng ExecuteUpdate (bỏ qua bộ nhớ đệm của EF): đồng bộ entity đang được theo dõi nếu có.
+                // Phải gán cả OriginalValue: nếu chỉ gán Balance rồi đặt State = Unchanged (vốn đã Unchanged nên EF bỏ qua),
+                // lần SaveChanges sau EF thấy Balance "bị sửa" và ghi đè số dư cũ → mất tiền khi chuyển nhiều lần trong 1 request (thanh toán nhóm).
                 foreach (var entry in _db.ChangeTracker.Entries<BankAccount>().Where(e => ids.Contains(e.Entity.Id)).ToList())
                 {
-                    entry.Entity.Balance = entry.Entity.Id == toAccountId ? toAfter : fromAfter!.Value;
-                    entry.State = EntityState.Unchanged;
+                    var synced = entry.Entity.Id == toAccountId ? toAfter : fromAfter!.Value;
+                    var balanceProp = entry.Property(a => a.Balance);
+                    balanceProp.CurrentValue = synced;
+                    balanceProp.OriginalValue = synced;
+                    balanceProp.IsModified = false;
                 }
 
                 if (ownTx != null) await ownTx.CommitAsync();

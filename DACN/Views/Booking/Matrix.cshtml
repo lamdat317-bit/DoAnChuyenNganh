@@ -1,12 +1,16 @@
 ﻿@model DACN.Models.ViewModels.CourtScheduleMatrixViewModel
 @using DACN.Models.DTOs
 @{
-    ViewData["Title"] = $"{Model.CourtName} · {Model.FacilityName}";
+    ViewData["Title"] = $"Đặt sân · {Model.FacilityName}";
     var today = DateOnly.FromDateTime(DateTime.Today);
     var vi = new System.Globalization.CultureInfo("vi-VN");
     var isAuth = User.Identity?.IsAuthenticated == true;
     var returnUrl = Url.Action("Matrix", "Booking", new { courtId = Model.CourtId, date = Model.SelectedDate.ToString("yyyy-MM-dd") });
-    int availableCount = Model.Slots.Count(s => s.Availability == SlotAvailability.Available);
+    var rows = Model.Courts.Any()
+        ? Model.Courts
+        : new List<DACN.Models.ViewModels.CourtMatrixRow> { new() { CourtId = Model.CourtId, CourtName = Model.CourtName, Slots = Model.Slots } };
+    int availableCount = rows.Sum(r => r.AvailableCount);
+    bool multiCourt = rows.Count > 1;
 }
 
 <div class="page-header">
@@ -16,29 +20,29 @@
                 <li class="breadcrumb-item"><a asp-controller="Home" asp-action="Index">Trang chủ</a></li>
                 <li class="breadcrumb-item"><a asp-controller="Booking" asp-action="Index">Tìm sân</a></li>
                 <li class="breadcrumb-item"><a asp-action="FacilityDetail" asp-route-id="@Model.FacilityId">@Model.FacilityName</a></li>
-                <li class="breadcrumb-item active" aria-current="page">@Model.CourtName</li>
+                <li class="breadcrumb-item active" aria-current="page">Đặt sân</li>
             </ol>
         </nav>
         <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
             <div class="min-w-0">
-                <div class="d-flex gap-2 mb-2">
+                <div class="d-flex flex-wrap gap-2 mb-2">
                     <span class="badge-soft success"><i class="bi bi-tag"></i> @Model.SportTypeName</span>
                     <span class="badge-soft info"><i class="bi bi-shield-check"></i> Chống trùng lịch</span>
+                    @if (multiCourt)
+                    {
+                        <span class="badge-soft accent"><i class="bi bi-grid-3x3-gap"></i> Đặt được nhiều sân 1 lần</span>
+                    }
                 </div>
-                <h1>@Model.CourtName <span class="text-muted fw-semibold">· @Model.FacilityName</span></h1>
+                <h1>@Model.FacilityName</h1>
                 <p class="sub"><i class="bi bi-geo-alt me-1"></i>@Model.FacilityAddress</p>
             </div>
-            @if (Model.OtherCourtsInFacility.Count > 1)
+            @if (multiCourt)
             {
-                <div>
-                    <label class="form-label small mb-1">Đổi sân</label>
-                    <select class="form-select" onchange="location = this.value;" aria-label="Đổi sân">
-                        @foreach (var c in Model.OtherCourtsInFacility)
-                        {
-                            <option value="@Url.Action("Matrix", "Booking", new { courtId = c.Id, date = Model.SelectedDate.ToString("yyyy-MM-dd") })"
-                                    selected="@(c.Id == Model.CourtId ? "selected" : null)">@c.Name</option>
-                        }
-                    </select>
+                <div class="d-flex flex-wrap gap-2" aria-label="Đi tới sân">
+                    @foreach (var r in rows)
+                    {
+                        <a href="#court-@r.CourtId" class="btn btn-light btn-sm">@r.CourtName <span class="text-success fw-bold ms-1">@r.AvailableCount</span></a>
+                    }
                 </div>
             }
         </div>
@@ -81,50 +85,74 @@
                         <span><span class="legend-dot" style="border-color:var(--brand);background:var(--brand)"></span> Đang chọn</span>
                         <span><span class="legend-dot" style="border-color:#fbbf24;background:var(--warning-50)"></span> Đang giữ</span>
                         <span><span class="legend-dot" style="border-color:var(--line);background:var(--line-2)"></span> Đã đặt / đã qua</span>
+                        <span><span class="legend-dot slot-maintenance-dot" style="border-color:#cbd5e1"></span> Bảo trì</span>
                     </div>
                 </div>
                 <div class="panel-body">
-                    @if (!Model.Slots.Any())
+                    @if (!rows.Any(r => r.Slots.Any()))
                     {
                         <div class="empty-state py-4">
                             <span class="icon-bubble lg slate"><i class="bi bi-calendar-x"></i></span>
-                            <h5>Sân chưa có bảng giá</h5>
-                            <p class="mb-0">Chủ sân chưa thiết lập khung giờ cho sân này.</p>
+                            <h5>Sân chưa có khung giờ</h5>
+                            <p class="mb-0">Cụm sân chưa thiết lập giờ hoạt động.</p>
                         </div>
                     }
                     else
                     {
-                        <div class="small text-muted mb-3"><strong class="text-success">@availableCount</strong> khung giờ còn trống · bấm 1 ô để chọn, bấm thêm ô liền kề để đặt nhiều giờ liên tiếp</div>
-                        <div class="matrix-container">
-                            @foreach (var slot in Model.Slots)
-                            {
-                                var isAvailable = slot.Availability == SlotAvailability.Available;
-                                var cls = slot.Availability switch
-                                {
-                                    SlotAvailability.Available => "slot-available",
-                                    SlotAvailability.Booked => "slot-booked",
-                                    SlotAvailability.PendingPayment => "slot-holding",
-                                    _ => "slot-past"
-                                };
-                                var status = slot.Availability switch
-                                {
-                                    SlotAvailability.Available => "",
-                                    SlotAvailability.Booked => "Đã đặt",
-                                    SlotAvailability.PendingPayment => "Đang giữ",
-                                    _ => "Đã qua"
-                                };
-                                <div class="matrix-slot-card @cls"
-                                     data-slot-index="@slot.SlotIndex"
-                                     data-start="@DACN.Services.BookingRules.Hm(slot.StartTime)"
-                                     data-end="@DACN.Services.BookingRules.Hm(slot.EndTime)"
-                                     data-price="@slot.Price"
-                                     data-available="@isAvailable.ToString().ToLower()"
-                                     tabindex="@(isAvailable ? "0" : null)" role="@(isAvailable ? "button" : null)">
-                                    <div class="slot-time">@slot.TimeLabel</div>
-                                    <div class="slot-price">@if (slot.IsPeakHour && isAvailable) {<i class="bi bi-lightning-charge-fill text-warning me-1" title="Giờ cao điểm"></i>}@(isAvailable ? $"{slot.Price:N0}đ" : status)</div>
-                                </div>
-                            }
+                        <div class="small text-muted mb-3">
+                            <strong class="text-success">@availableCount</strong> khung giờ còn trống ·
+                            bấm 1 ô để chọn, bấm thêm ô liền kề để đặt nhiều giờ liên tiếp@(multiCourt ? " · chọn ở nhiều sân để đặt nhiều sân cùng lúc" : "")
                         </div>
+                        @foreach (var row in rows)
+                        {
+                            <div class="court-matrix @(row.CourtId == Model.CourtId ? "is-focus" : "")" id="court-@row.CourtId" data-court-id="@row.CourtId" data-court-name="@row.CourtName">
+                                <div class="court-matrix-head">
+                                    <div class="d-flex align-items-center gap-2 min-w-0">
+                                        <span class="icon-bubble sm green"><i class="bi bi-grid-3x3-gap"></i></span>
+                                        <span class="fw-bold text-ink text-truncate">@row.CourtName</span>
+                                        <span class="small text-muted text-nowrap">@row.AvailableCount trống</span>
+                                    </div>
+                                    @if (multiCourt)
+                                    {
+                                        <button type="button" class="btn btn-soft btn-sm btn-same-time d-none" title="Chọn đúng khung giờ vừa chọn ở sân khác">
+                                            <i class="bi bi-copy me-1"></i>Chọn cùng giờ
+                                        </button>
+                                    }
+                                </div>
+                                <div class="matrix-container">
+                                    @foreach (var slot in row.Slots)
+                                    {
+                                        var isAvailable = slot.Availability == SlotAvailability.Available;
+                                        var cls = slot.Availability switch
+                                        {
+                                            SlotAvailability.Available => "slot-available",
+                                            SlotAvailability.Booked => "slot-booked",
+                                            SlotAvailability.PendingPayment => "slot-holding",
+                                            SlotAvailability.Maintenance => "slot-maintenance",
+                                            _ => "slot-past"
+                                        };
+                                        var status = slot.Availability switch
+                                        {
+                                            SlotAvailability.Available => "",
+                                            SlotAvailability.Booked => "Đã đặt",
+                                            SlotAvailability.PendingPayment => "Đang giữ",
+                                            SlotAvailability.Maintenance => "Bảo trì",
+                                            _ => "Đã qua"
+                                        };
+                                        <div class="matrix-slot-card @cls"
+                                             data-start="@DACN.Services.BookingRules.Hm(slot.StartTime)"
+                                             data-end="@DACN.Services.BookingRules.Hm(slot.EndTime)"
+                                             data-price="@slot.Price"
+                                             data-available="@isAvailable.ToString().ToLower()"
+                                             title="@(slot.Availability == SlotAvailability.Maintenance ? slot.MaintenanceReason : null)"
+                                             tabindex="@(isAvailable ? "0" : null)" role="@(isAvailable ? "button" : null)">
+                                            <div class="slot-time">@slot.TimeLabel</div>
+                                            <div class="slot-price">@if (slot.IsPeakHour && isAvailable) {<i class="bi bi-lightning-charge-fill text-warning me-1" title="Giờ cao điểm"></i>}@if (slot.Availability == SlotAvailability.Maintenance) {<i class="bi bi-tools me-1"></i>}@(isAvailable ? $"{slot.Price:N0}đ" : status)</div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
                     }
                 </div>
             </div>
@@ -139,14 +167,14 @@
                         <input type="hidden" name="CourtId" value="@Model.CourtId" />
                         <input type="hidden" name="BookingDate" value="@Model.SelectedDate.ToString("yyyy-MM-dd")" />
                         <input type="hidden" name="bookingDate" value="@Model.SelectedDate.ToString("yyyy-MM-dd")" />
-                        <input type="hidden" name="StartTime" id="inputStartTime" value="" />
-                        <input type="hidden" name="EndTime" id="inputEndTime" value="" />
-                        <input type="hidden" name="startTime" id="fallbackStartTime" value="" />
-                        <input type="hidden" name="endTime" id="fallbackEndTime" value="" />
+                        <div id="itemInputs"></div>
 
-                        <div class="summary-row"><span class="k">Sân</span><span class="v">@Model.CourtName</span></div>
                         <div class="summary-row"><span class="k">Ngày</span><span class="v">@Model.SelectedDate.ToString("dddd, dd/MM/yyyy", vi)</span></div>
-                        <div class="summary-row"><span class="k">Khung giờ</span><span class="v" id="selectedSlotText"><span class="text-muted fw-normal">Chưa chọn</span></span></div>
+                        <div class="summary-row align-items-start">
+                            <span class="k">Sân &amp; giờ</span>
+                            <span class="v text-end" id="selectedSlotText"><span class="text-muted fw-normal">Chưa chọn</span></span>
+                        </div>
+                        <ul class="list-unstyled small mb-0 mt-2" id="selectedList"></ul>
 
                         @if (isAuth)
                         {
@@ -193,9 +221,9 @@
                             <div id="bookingFormError" class="alert alert-danger py-2 small d-none"></div>
 
                             <button type="submit" id="btnSubmitBooking" class="btn btn-primary btn-lg w-100" disabled>
-                                <i class="bi bi-lightning-charge-fill me-1"></i> Giữ chỗ &amp; thanh toán
+                                <i class="bi bi-lightning-charge-fill me-1"></i> <span id="btnSubmitText">Giữ chỗ &amp; thanh toán</span>
                             </button>
-                            <div class="small text-muted text-center mt-2"><i class="bi bi-hourglass-split me-1"></i>Khung giờ được giữ trong thời gian thanh toán</div>
+                            <div class="small text-muted text-center mt-2"><i class="bi bi-hourglass-split me-1"></i>Khung giờ được giữ trong thời gian thanh toán@(multiCourt ? " · nhiều sân thanh toán 1 lần" : "")</div>
                         }
                         else
                         {
@@ -213,117 +241,193 @@
 @section Scripts {
     <script>
         document.addEventListener("DOMContentLoaded", function () {
-            const slotCards = document.querySelectorAll('.slot-available');
-            const inputStartTime = document.getElementById('inputStartTime');
-            const inputEndTime = document.getElementById('inputEndTime');
-            const fallbackStartTime = document.getElementById('fallbackStartTime');
-            const fallbackEndTime = document.getElementById('fallbackEndTime');
+            const MAX_SLOTS = @DACN.Services.BookingService.MaxHoursPerBooking;
+            const MAX_COURTS = @DACN.Services.BookingService.MaxCourtsPerOrder;
+            const sections = Array.from(document.querySelectorAll('.court-matrix'));
+            const itemInputs = document.getElementById('itemInputs');
             const selectedSlotText = document.getElementById('selectedSlotText');
+            const selectedList = document.getElementById('selectedList');
             const totalPriceDisplay = document.getElementById('totalPriceDisplay');
             const btnSubmitBooking = document.getElementById('btnSubmitBooking');
+            const btnSubmitText = document.getElementById('btnSubmitText');
             const serviceChecks = document.querySelectorAll('.service-check');
             const bookingForm = document.getElementById('bookingForm');
             const errorBox = document.getElementById('bookingFormError');
-            let currentSlotPrice = 0;
 
-            function calculateGrandTotal() {
-                if (!totalPriceDisplay) return;
-                let servicesTotal = 0;
-                serviceChecks.forEach(chk => { if (chk.checked) servicesTotal += parseFloat(chk.getAttribute('data-price') || 0); });
-                totalPriceDisplay.textContent = (currentSlotPrice + servicesTotal).toLocaleString('vi-VN') + 'đ';
+            // Lựa chọn theo từng sân: courtId -> { from, to } (chỉ số ô trong sân đó); thứ tự chèn = thứ tự chọn
+            const ranges = new Map();
+            let lastRange = null; // { start, end } khung giờ vừa chọn gần nhất (cho nút "Chọn cùng giờ")
+
+            sections.forEach(function (sec) { sec._cards = Array.from(sec.querySelectorAll('.matrix-slot-card')); });
+
+            function fmt(n) { return Math.round(n).toLocaleString('vi-VN') + 'đ'; }
+            function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+            function showError(msg, focusEl) {
+                if (errorBox) { errorBox.textContent = msg; errorBox.classList.remove('d-none'); }
+                else alert(msg);
+                if (focusEl) focusEl.focus();
             }
-            serviceChecks.forEach(chk => chk.addEventListener('change', calculateGrandTotal));
+            function hideError() { if (errorBox) errorBox.classList.add('d-none'); }
 
-            // ===== Chọn nhiều giờ liên tiếp: bấm ô đầu rồi bấm ô cuối (hoặc bấm từng ô kế tiếp) =====
-            const MAX_SLOTS = 6;
-            const allCards = Array.from(document.querySelectorAll('.matrix-slot-card'));
-            let range = null; // { from, to } là chỉ số trong allCards
-
-            function isContiguousAvailable(from, to) {
+            function isContiguousAvailable(cards, from, to) {
                 for (let i = from; i <= to; i++) {
-                    if (allCards[i].dataset.available !== 'true') return false;
-                    if (i > from && allCards[i - 1].dataset.end !== allCards[i].dataset.start) return false;
+                    if (cards[i].dataset.available !== 'true') return false;
+                    if (i > from && cards[i - 1].dataset.end !== cards[i].dataset.start) return false;
                 }
                 return true;
             }
 
-            function render() {
-                allCards.forEach(c => c.classList.remove('slot-selected'));
-                if (!range) {
-                    currentSlotPrice = 0;
-                    inputStartTime.value = inputEndTime.value = '';
-                    if (fallbackStartTime) fallbackStartTime.value = '';
-                    if (fallbackEndTime) fallbackEndTime.value = '';
-                    selectedSlotText.innerHTML = '<span class="text-muted fw-normal">Chưa chọn</span>';
-                    if (btnSubmitBooking) btnSubmitBooking.setAttribute('disabled', 'disabled');
-                    calculateGrandTotal();
-                    return;
-                }
-                currentSlotPrice = 0;
-                for (let i = range.from; i <= range.to; i++) {
-                    allCards[i].classList.add('slot-selected');
-                    currentSlotPrice += parseFloat(allCards[i].dataset.price || 0);
-                }
-                const start = allCards[range.from].dataset.start;
-                const end = allCards[range.to].dataset.end;
-                const hours = range.to - range.from + 1;
-                inputStartTime.value = start;
-                inputEndTime.value = end;
-                if (fallbackStartTime) fallbackStartTime.value = start;
-                if (fallbackEndTime) fallbackEndTime.value = end;
-                selectedSlotText.innerHTML = '<span class="text-success fw-bold">' + start + ' – ' + end + '</span>'
-                    + ' <span class="text-muted fw-normal small">(' + hours + ' khung)</span>';
-                calculateGrandTotal();
-                if (btnSubmitBooking) btnSubmitBooking.removeAttribute('disabled');
-                if (errorBox) errorBox.classList.add('d-none');
+            function rangePrice(cards, r) {
+                let p = 0;
+                for (let i = r.from; i <= r.to; i++) p += parseFloat(cards[i].dataset.price || 0);
+                return p;
             }
 
-            function selectSlot(card) {
-                const idx = allCards.indexOf(card);
+            function render() {
+                let courtTotal = 0;
+                const parts = [];
+                itemInputs.innerHTML = '';
+                selectedList.innerHTML = '';
+
+                sections.forEach(function (sec) {
+                    const cards = sec._cards;
+                    cards.forEach(c => c.classList.remove('slot-selected'));
+                    const r = ranges.get(sec.dataset.courtId);
+                    sec.classList.toggle('has-selection', !!r);
+                    if (!r) return;
+                    for (let i = r.from; i <= r.to; i++) cards[i].classList.add('slot-selected');
+                    const start = cards[r.from].dataset.start, end = cards[r.to].dataset.end;
+                    const price = rangePrice(cards, r);
+                    courtTotal += price;
+                    parts.push({ courtId: sec.dataset.courtId, name: sec.dataset.courtName, start: start, end: end, price: price, hours: r.to - r.from + 1 });
+                });
+
+                parts.forEach(function (p) {
+                    [['itemCourtId', p.courtId], ['itemStart', p.start], ['itemEnd', p.end]].forEach(function (kv) {
+                        const input = document.createElement('input');
+                        input.type = 'hidden'; input.name = kv[0]; input.value = kv[1];
+                        itemInputs.appendChild(input);
+                    });
+                    const li = document.createElement('li');
+                    li.className = 'd-flex justify-content-between align-items-center gap-2 py-1 border-bottom';
+                    li.innerHTML = '<span class="min-w-0"><strong class="text-ink">' + esc(p.name) + '</strong> · <span class="text-success fw-semibold">' + p.start + '–' + p.end + '</span></span>'
+                        + '<span class="d-flex align-items-center gap-1 text-nowrap"><span>' + fmt(p.price) + '</span>'
+                        + '<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1" data-remove="' + p.courtId + '" aria-label="Bỏ ' + esc(p.name) + '"><i class="bi bi-x-circle"></i></button></span>';
+                    selectedList.appendChild(li);
+                });
+
+                if (parts.length === 0) {
+                    selectedSlotText.innerHTML = '<span class="text-muted fw-normal">Chưa chọn</span>';
+                } else if (parts.length === 1) {
+                    selectedSlotText.innerHTML = '<span class="text-success fw-bold">' + esc(parts[0].name) + '</span> <span class="text-muted fw-normal small">(' + parts[0].hours + ' khung)</span>';
+                } else {
+                    selectedSlotText.innerHTML = '<span class="text-success fw-bold">' + parts.length + ' sân</span>';
+                }
+
+                let servicesTotal = 0;
+                serviceChecks.forEach(chk => { if (chk.checked) servicesTotal += parseFloat(chk.getAttribute('data-price') || 0); });
+                if (totalPriceDisplay) totalPriceDisplay.textContent = fmt(parts.length ? courtTotal + servicesTotal : servicesTotal);
+
+                if (btnSubmitBooking) {
+                    btnSubmitBooking.disabled = parts.length === 0;
+                    if (btnSubmitText) btnSubmitText.textContent = parts.length > 1 ? ('Giữ chỗ ' + parts.length + ' sân & thanh toán') : 'Giữ chỗ & thanh toán';
+                }
+
+                // Nút "Chọn cùng giờ" hiện ở các sân chưa chọn khi đã có lựa chọn ở sân khác
+                sections.forEach(function (sec) {
+                    const btn = sec.querySelector('.btn-same-time');
+                    if (!btn) return;
+                    btn.classList.toggle('d-none', !lastRange || ranges.has(sec.dataset.courtId));
+                    if (lastRange) btn.innerHTML = '<i class="bi bi-copy me-1"></i>Chọn ' + lastRange.start + '–' + lastRange.end;
+                });
+            }
+
+            function remember(sec) {
+                const r = ranges.get(sec.dataset.courtId);
+                if (r) lastRange = { start: sec._cards[r.from].dataset.start, end: sec._cards[r.to].dataset.end };
+            }
+
+            function selectSlot(sec, card) {
+                const cards = sec._cards;
+                const key = sec.dataset.courtId;
+                const idx = cards.indexOf(card);
+                let range = ranges.get(key) || null;
+                if (!range && ranges.size >= MAX_COURTS) { showError('Mỗi lần đặt tối đa ' + MAX_COURTS + ' sân.'); return; }
+
                 if (!range) {
                     range = { from: idx, to: idx };
-                } else if (idx > range.to && isContiguousAvailable(range.from, idx)) {
+                } else if (idx > range.to && isContiguousAvailable(cards, range.from, idx)) {
                     range.to = idx;                                   // kéo dài về phía sau
-                } else if (idx < range.from && isContiguousAvailable(idx, range.to)) {
+                } else if (idx < range.from && isContiguousAvailable(cards, idx, range.to)) {
                     range.from = idx;                                 // kéo dài về phía trước
                 } else if ((idx === range.to || idx === range.from) && range.to > range.from) {
                     if (idx === range.to) range.to--; else range.from++; // bỏ bớt ô ở đầu / cuối
                 } else if (idx === range.from && idx === range.to) {
-                    range = null;                                     // bấm lại ô duy nhất = bỏ chọn
+                    range = null;                                     // bấm lại ô duy nhất = bỏ chọn sân này
                 } else {
                     range = { from: idx, to: idx };                   // không liền kề -> chọn lại từ đầu
                 }
+
+                hideError();
                 if (range && range.to - range.from + 1 > MAX_SLOTS) {
                     if (idx === range.to) range.from = range.to - MAX_SLOTS + 1; else range.to = range.from + MAX_SLOTS - 1;
-                    showError('Mỗi đơn đặt tối đa ' + MAX_SLOTS + ' khung giờ liên tiếp.');
+                    ranges.set(key, range);
+                    remember(sec);
                     render();
-                    errorBox && errorBox.classList.remove('d-none');
+                    showError('Mỗi sân đặt tối đa ' + MAX_SLOTS + ' khung giờ liên tiếp.');
                     return;
                 }
+                if (range) { ranges.set(key, range); remember(sec); } else { ranges.delete(key); }
                 render();
             }
 
-            slotCards.forEach(card => {
-                card.addEventListener('click', function () { selectSlot(this); });
-                card.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectSlot(this); } });
+            sections.forEach(function (sec) {
+                sec._cards.filter(c => c.dataset.available === 'true').forEach(function (card) {
+                    card.addEventListener('click', function () { selectSlot(sec, card); });
+                    card.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectSlot(sec, card); } });
+                });
+                const sameBtn = sec.querySelector('.btn-same-time');
+                if (sameBtn) sameBtn.addEventListener('click', function () {
+                    if (!lastRange) return;
+                    const cards = sec._cards;
+                    const from = cards.findIndex(c => c.dataset.start === lastRange.start);
+                    const to = cards.findIndex(c => c.dataset.end === lastRange.end);
+                    if (from < 0 || to < from || !isContiguousAvailable(cards, from, to)) {
+                        showError(sec.dataset.courtName + ' không còn trống đủ khung ' + lastRange.start + '–' + lastRange.end + '. Hãy chọn giờ khác cho sân này.');
+                        return;
+                    }
+                    if (!ranges.has(sec.dataset.courtId) && ranges.size >= MAX_COURTS) { showError('Mỗi lần đặt tối đa ' + MAX_COURTS + ' sân.'); return; }
+                    hideError();
+                    ranges.set(sec.dataset.courtId, { from: from, to: to });
+                    render();
+                });
             });
 
-            function showError(msg, focusEl) {
-                if (errorBox) { errorBox.textContent = msg; errorBox.classList.remove('d-none'); }
-                if (focusEl) focusEl.focus();
-            }
+            selectedList.addEventListener('click', function (e) {
+                const btn = e.target.closest('[data-remove]');
+                if (!btn) return;
+                ranges.delete(btn.dataset.remove);
+                if (ranges.size === 0) lastRange = null;
+                hideError();
+                render();
+            });
+
+            serviceChecks.forEach(chk => chk.addEventListener('change', render));
 
             if (bookingForm && btnSubmitBooking) {
                 bookingForm.addEventListener('submit', function (e) {
                     const nameInput = document.getElementById('inputCustomerName');
                     const phoneInput = document.getElementById('inputCustomerPhone');
-                    if (!inputStartTime.value || !inputEndTime.value) { e.preventDefault(); return showError('Vui lòng chọn ít nhất một khung giờ trống.'); }
+                    if (ranges.size === 0) { e.preventDefault(); return showError('Vui lòng chọn ít nhất một khung giờ trống.'); }
                     if (!nameInput.value.trim()) { e.preventDefault(); return showError('Vui lòng nhập họ và tên người đặt.', nameInput); }
                     if (!phoneInput.value.trim()) { e.preventDefault(); return showError('Vui lòng nhập số điện thoại.', phoneInput); }
                     btnSubmitBooking.disabled = true;
                     btnSubmitBooking.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Đang giữ chỗ...';
                 });
             }
+
+            render();
         });
     </script>
 }

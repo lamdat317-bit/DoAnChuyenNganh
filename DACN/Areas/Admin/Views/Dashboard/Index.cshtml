@@ -7,7 +7,7 @@
 
 <div class="page-header">
     <div class="container">
-        <span class="eyebrow">Quản trị hệ thống</span>
+        <span class="eyebrow">Chủ sân · Hệ thống</span>
         <h1>Tổng quan</h1>
         <p class="sub">Số liệu toàn hệ thống: người dùng, cụm sân, lượt đặt và doanh thu.</p>
         <partial name="_ManageNav" />
@@ -18,7 +18,7 @@
     <div class="row g-3 mb-4">
         <div class="col-6 col-xl-3"><div class="card stat-card"><span class="icon-bubble green"><i class="bi bi-cash-stack"></i></span><div><div class="label">Doanh thu tháng này</div><div class="value">@Model.RevenueThisMonth.ToString("N0")<small class="fs-6">đ</small></div><div class="small text-muted">Tổng: @Model.RevenueAllTime.ToString("N0")đ</div></div></div></div>
         <div class="col-6 col-xl-3"><div class="card stat-card"><span class="icon-bubble blue"><i class="bi bi-receipt"></i></span><div><div class="label">Lượt đặt tháng này</div><div class="value">@Model.BookingsThisMonth</div><div class="small text-muted">Tổng: @Model.TotalBookings lượt</div></div></div></div>
-        <div class="col-6 col-xl-3"><div class="card stat-card"><span class="icon-bubble amber"><i class="bi bi-buildings"></i></span><div><div class="label">Cụm sân / sân con</div><div class="value">@Model.TotalFacilities <small class="fs-6 text-muted">/ @Model.TotalCourts</small></div><div class="small text-muted">@Model.TotalOwners chủ sân</div></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card stat-card"><span class="icon-bubble amber"><i class="bi bi-buildings"></i></span><div><div class="label">Cụm sân / sân con</div><div class="value">@Model.TotalFacilities <small class="fs-6 text-muted">/ @Model.TotalCourts</small></div><div class="small text-muted">@Model.TotalManagers quản lý sân</div></div></div></div>
         <div class="col-6 col-xl-3"><div class="card stat-card"><span class="icon-bubble violet"><i class="bi bi-people"></i></span><div><div class="label">Người dùng</div><div class="value">@Model.TotalUsers</div><div class="small text-muted">@Model.TotalCustomers khách · ★ @Model.AverageRating.ToString("0.0") (@Model.TotalReviews đánh giá)</div></div></div></div>
     </div>
 

@@ -28,7 +28,7 @@ namespace DACN.Areas.Admin.Controllers
 
     /// <summary>Sổ cái ngân hàng ảo: số dư tài khoản hệ thống, các ví và TOÀN BỘ giao dịch (chỉ Admin).</summary>
     [Area("Admin")]
-    [Authorize(Roles = AppRoles.Admin)]
+    [Authorize(Roles = AppRoles.Owner)]
     public class BankController : Controller
     {
         private const int PageSize = 20;

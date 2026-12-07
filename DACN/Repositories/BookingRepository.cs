@@ -83,6 +83,27 @@ namespace DACN.Repositories
                 .ToListAsync();
         }
 
+        public async Task<List<CourtMaintenance>> GetMaintenancesForDateAsync(IEnumerable<int> courtIds, DateOnly date)
+        {
+            var ids = courtIds.Distinct().ToList();
+            var dayStart = date.ToDateTime(TimeOnly.MinValue);
+            var dayEnd = dayStart.AddDays(1);
+            return await _context.CourtMaintenances.AsNoTracking()
+                .Where(m => ids.Contains(m.CourtId) && m.StartAt < dayEnd && m.EndAt > dayStart)
+                .OrderBy(m => m.StartAt)
+                .ToListAsync();
+        }
+
+        public async Task<CourtMaintenance?> FindMaintenanceAsync(int courtId, DateOnly bookingDate, TimeSpan start, TimeSpan end)
+        {
+            var from = BookingRules.At(bookingDate, start);
+            var to = BookingRules.At(bookingDate, end);
+            return await _context.CourtMaintenances.AsNoTracking()
+                .Where(m => m.CourtId == courtId && m.StartAt < to && m.EndAt > from)
+                .OrderBy(m => m.StartAt)
+                .FirstOrDefaultAsync();
+        }
+
         public async Task<Booking?> GetBookingDetailAsync(int bookingId)
         {
             return await _dbSet

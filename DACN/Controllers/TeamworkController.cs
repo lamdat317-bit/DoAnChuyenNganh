@@ -320,7 +320,7 @@ namespace DACN.Controllers
             }
             else if (model.FacilityId.HasValue)
             {
-                // Kèo không gắn đơn: chỉ nhận cụm sân có thật và đã được Admin duyệt (không tin Id gửi lên từ form)
+                // Kèo không gắn đơn: chỉ nhận cụm sân có thật và đang hiển thị công khai (không tin Id gửi lên từ form)
                 var facilityId = model.FacilityId.Value;
                 bool approved = await _unitOfWork.Facilities.AnyAsync(f => f.Id == facilityId
                     && f.ApprovalStatus == FacilityApprovalStatus.Approved);

@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
-using System.Net.Http.Json;
 using System.Threading.Tasks;
 using DACN.Data;
 using DACN.Models;
@@ -18,34 +16,28 @@ namespace DACN.Services
         Task NotifyUserAsync(string userId, string title, string? message, string? url,
             string icon = "bi-bell", string tone = "green", bool sendEmail = false);
 
-        /// <summary>Thông báo cho chủ cụm sân (kèm Telegram nếu chủ sân đã cấu hình).</summary>
+        /// <summary>Thông báo trong ứng dụng cho chủ cụm sân và các Quản lý sân được giao cụm sân đó.</summary>
         Task NotifyFacilityOwnerAsync(int facilityId, string title, string? message, string? url,
-            string icon = "bi-bell", string tone = "green", bool isNewBooking = false);
+            string icon = "bi-bell", string tone = "green");
 
-        /// <summary>Thông báo cho tất cả Admin.</summary>
-        Task NotifyAdminsAsync(string title, string? message, string? url, string icon = "bi-bell", string tone = "blue");
+        /// <summary>Gửi thông báo cho tất cả tài khoản Chủ sân (cấp cao nhất).</summary>
+        Task NotifyOwnersAsync(string title, string? message, string? url, string icon = "bi-bell", string tone = "blue");
 
         Task<int> CountUnreadAsync(string userId);
         Task<List<Notification>> GetLatestAsync(string userId, int take);
         Task MarkAllReadAsync(string userId);
-
-        /// <summary>Gửi thử tin Telegram, trả về null nếu thành công hoặc thông báo lỗi.</summary>
-        Task<string?> SendTelegramAsync(string botToken, string chatId, string text);
     }
 
     public class NotificationService : INotificationService
     {
         private readonly ApplicationDbContext _context;
         private readonly IAppEmailSender _email;
-        private readonly IHttpClientFactory _httpFactory;
         private readonly ILogger<NotificationService> _logger;
 
-        public NotificationService(ApplicationDbContext context, IAppEmailSender email,
-            IHttpClientFactory httpFactory, ILogger<NotificationService> logger)
+        public NotificationService(ApplicationDbContext context, IAppEmailSender email, ILogger<NotificationService> logger)
         {
             _context = context;
             _email = email;
-            _httpFactory = httpFactory;
             _logger = logger;
         }
 
@@ -83,29 +75,31 @@ namespace DACN.Services
         }
 
         public async Task NotifyFacilityOwnerAsync(int facilityId, string title, string? message, string? url,
-            string icon = "bi-bell", string tone = "green", bool isNewBooking = false)
+            string icon = "bi-bell", string tone = "green")
         {
-            var facility = await _context.Facilities.AsNoTracking()
-                .Include(f => f.NotificationConfig)
+            var ownerId = await _context.Facilities.AsNoTracking()
                 .Where(f => f.Id == facilityId)
-                .Select(f => new { f.OwnerId, f.Name, f.NotificationConfig })
+                .Select(f => f.OwnerId)
                 .FirstOrDefaultAsync();
-            if (facility == null) return;
+            if (ownerId == null) return;
 
-            await NotifyUserAsync(facility.OwnerId, title, message, url, icon, tone);
+            await NotifyUserAsync(ownerId, title, message, url, icon, tone);
 
-            var cfg = facility.NotificationConfig;
-            if (cfg != null && !string.IsNullOrWhiteSpace(cfg.TelegramBotToken) && !string.IsNullOrWhiteSpace(cfg.TelegramChatId)
-                && (!isNewBooking || cfg.NotifyOnNewBooking))
+            // Các Quản lý sân được giao cụm sân này cũng nhận thông báo vận hành
+            var managerIds = await _context.FacilityStaffs.AsNoTracking()
+                .Where(s => s.FacilityId == facilityId && s.UserId != ownerId)
+                .Select(s => s.UserId)
+                .ToListAsync();
+            foreach (var id in managerIds)
             {
-                await SendTelegramAsync(cfg.TelegramBotToken!, cfg.TelegramChatId!, $"🏟 {facility.Name}\n{title}\n{message}");
+                await NotifyUserAsync(id, title, message, url, icon, tone);
             }
         }
 
-        public async Task NotifyAdminsAsync(string title, string? message, string? url, string icon = "bi-bell", string tone = "blue")
+        public async Task NotifyOwnersAsync(string title, string? message, string? url, string icon = "bi-bell", string tone = "blue")
         {
-            var adminIds = await _context.Users.Where(u => u.Role == UserRole.Admin).Select(u => u.Id).ToListAsync();
-            foreach (var id in adminIds)
+            var ownerIds = await _context.Users.Where(u => u.Role == UserRole.Owner).Select(u => u.Id).ToListAsync();
+            foreach (var id in ownerIds)
             {
                 await NotifyUserAsync(id, title, message, url, icon, tone);
             }
@@ -124,24 +118,6 @@ namespace DACN.Services
         public Task MarkAllReadAsync(string userId)
             => _context.Notifications.Where(n => n.UserId == userId && !n.IsRead)
                 .ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true));
-
-        public async Task<string?> SendTelegramAsync(string botToken, string chatId, string text)
-        {
-            try
-            {
-                var client = _httpFactory.CreateClient("telegram");
-                var res = await client.PostAsJsonAsync($"https://api.telegram.org/bot{botToken.Trim()}/sendMessage",
-                    new { chat_id = chatId.Trim(), text });
-                if (res.IsSuccessStatusCode) return null;
-                var body = await res.Content.ReadAsStringAsync();
-                return $"Telegram trả lỗi {(int)res.StatusCode}: {Cut(body, 200)}";
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Không gửi được tin Telegram");
-                return "Không kết nối được tới Telegram: " + ex.Message;
-            }
-        }
 
         private static string Cut(string s, int max) => s.Length > max ? s[..max] : s;
 

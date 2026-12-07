@@ -2,8 +2,9 @@
 @using DACN.Services
 @{
     var isAuth = User.Identity?.IsAuthenticated == true;
-    var isAdmin = User.IsInRole(AppRoles.Admin);
-    var isOwner = User.IsInRole(AppRoles.Owner);
+    var isOwner = User.IsInRole(AppRoles.Owner);          // Chủ sân: toàn quyền
+    var isManager = User.IsInRole(AppRoles.Manager);      // Quản lý sân: vận hành cụm sân được giao
+    var isStaff = isOwner || isManager;
     var fullName = User.FindFirst("FullName")?.Value;
     if (string.IsNullOrWhiteSpace(fullName)) { fullName = User.Identity?.Name?.Split('@')[0] ?? "Tài khoản"; }
     var initials = string.Concat(fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeLast(2).Select(w => char.ToUpper(w[0])));
@@ -71,19 +72,12 @@
                                 <i class="bi bi-people"></i> Ghép đội <span class="nav-badge-hot">HOT</span>
                             </a>
                         </li>
-                        @if (isOwner && !isAdmin)
+                        @if (isStaff)
                         {
+                            @* Trang Hệ thống (Chủ sân) mở từ tab "Hệ thống" bên trong Quản lý sân nên không lặp lại ở đây *@
                             <li class="nav-item">
-                                <a class="nav-link @Active(area == "Owner")" asp-area="Owner" asp-controller="Facility" asp-action="Index">
+                                <a class="nav-link @Active(area == "Owner" || area == "Admin")" asp-area="Owner" asp-controller="Facility" asp-action="Index">
                                     <i class="bi bi-buildings"></i> Quản lý sân
-                                </a>
-                            </li>
-                        }
-                        @if (isAdmin)
-                        {
-                            <li class="nav-item">
-                                <a class="nav-link @Active(area == "Admin")" asp-area="Admin" asp-controller="Dashboard" asp-action="Index">
-                                    <i class="bi bi-shield-check"></i> Quản trị
                                 </a>
                             </li>
                         }
@@ -105,13 +99,13 @@
                                     <li class="px-3 pt-2 pb-2">
                                         <div class="fw-bold text-ink text-truncate">@fullName</div>
                                         <div class="small text-muted text-truncate">@User.Identity?.Name</div>
-                                        @if (isAdmin)
+                                        @if (isOwner)
                                         {
-                                            <span class="badge-soft danger mt-1">Quản trị viên</span>
+                                            <span class="badge-soft danger mt-1">Chủ sân</span>
                                         }
-                                        else if (isOwner)
+                                        else if (isManager)
                                         {
-                                            <span class="badge-soft info mt-1">Chủ sân</span>
+                                            <span class="badge-soft info mt-1">Quản lý sân</span>
                                         }
                                         else
                                         {
@@ -121,28 +115,23 @@
                                     <li><hr class="dropdown-divider"></li>
                                     <li><a class="dropdown-item" asp-area="" asp-controller="Account" asp-action="Profile"><i class="bi bi-person"></i> Hồ sơ cá nhân</a></li>
                                     <li><a class="dropdown-item" asp-area="" asp-controller="Wallet" asp-action="Index"><i class="bi bi-wallet2"></i> Internet Banking</a></li>
-                                    @if (isAdmin)
+                                    <li><a class="dropdown-item" asp-area="" asp-controller="Booking" asp-action="MyBookings"><i class="bi bi-ticket-perforated"></i> Lịch đặt của tôi</a></li>
+                                    <li><a class="dropdown-item" asp-area="" asp-controller="Teamwork" asp-action="MyMatches"><i class="bi bi-people"></i> Kèo của tôi</a></li>
+                                    <li><a class="dropdown-item" asp-area="" asp-controller="Booking" asp-action="Favorites"><i class="bi bi-heart"></i> Sân yêu thích</a></li>
+                                    @* Thông báo: dùng chuông 🔔 cạnh tên tài khoản (có link "Xem tất cả") *@
+                                    @if (isStaff)
                                     {
-                                        @* Các chức năng quản trị đã có ở tab "Quản trị" và thanh tab trong trang quản trị, menu này chỉ giữ lối tắt *@
-                                        <li><a class="dropdown-item" asp-area="" asp-controller="Notifications" asp-action="Index"><i class="bi bi-bell"></i> Thông báo</a></li>
-                                        <li><a class="dropdown-item" asp-area="Admin" asp-controller="Dashboard" asp-action="Index"><i class="bi bi-speedometer2"></i> Trang quản trị</a></li>
-                                    }
-                                    else
-                                    {
-                                        <li><a class="dropdown-item" asp-area="" asp-controller="Booking" asp-action="MyBookings"><i class="bi bi-ticket-perforated"></i> Lịch đặt của tôi</a></li>
-                                        <li><a class="dropdown-item" asp-area="" asp-controller="Teamwork" asp-action="MyMatches"><i class="bi bi-people"></i> Kèo của tôi</a></li>
-                                        <li><a class="dropdown-item" asp-area="" asp-controller="Booking" asp-action="Favorites"><i class="bi bi-heart"></i> Sân yêu thích</a></li>
-                                        <li><a class="dropdown-item" asp-area="" asp-controller="Notifications" asp-action="Index"><i class="bi bi-bell"></i> Thông báo</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li class="dropdown-header">Quản lý sân</li>
+                                        <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="Index"><i class="bi bi-buildings"></i> @(isOwner ? "Cụm sân của tôi" : "Cụm sân được giao")</a></li>
+                                        <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="ScheduleBoard"><i class="bi bi-calendar3-range"></i> Bảng lịch đặt</a></li>
+                                        <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="Bookings"><i class="bi bi-receipt"></i> Đơn đặt sân</a></li>
+                                        <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="CheckIn"><i class="bi bi-qr-code-scan"></i> Soát vé</a></li>
                                         @if (isOwner)
                                         {
-                                            <li><hr class="dropdown-divider"></li>
-                                            <li class="dropdown-header">Quản lý sân</li>
-                                            <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="Index"><i class="bi bi-buildings"></i> Cụm sân của tôi</a></li>
-                                            <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="ScheduleBoard"><i class="bi bi-calendar3-range"></i> Bảng lịch đặt</a></li>
-                                            <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="Bookings"><i class="bi bi-receipt"></i> Đơn đặt sân</a></li>
-                                            <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="CheckIn"><i class="bi bi-qr-code-scan"></i> Soát vé</a></li>
                                             <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="Statistics"><i class="bi bi-graph-up"></i> Thống kê doanh thu</a></li>
                                             <li><a class="dropdown-item" asp-area="Owner" asp-controller="Facility" asp-action="Refunds"><i class="bi bi-arrow-counterclockwise"></i> Hoàn tiền</a></li>
+                                            <li><a class="dropdown-item" asp-area="Admin" asp-controller="Dashboard" asp-action="Index"><i class="bi bi-speedometer2"></i> Quản trị hệ thống</a></li>
                                         }
                                     }
                                     <li><hr class="dropdown-divider"></li>
@@ -183,6 +172,16 @@
                 <div class="d-flex align-items-start gap-2 p-3">
                     <span class="icon-bubble sm red"><i class="bi bi-exclamation-lg"></i></span>
                     <div class="flex-grow-1 small pt-1 text-ink">@TempData["ErrorMessage"]</div>
+                    <button type="button" class="btn-close btn-sm" data-bs-dismiss="toast" aria-label="Đóng"></button>
+                </div>
+            </div>
+        }
+        @if (TempData["WarningMessage"] != null)
+        {
+            <div class="toast app-toast show" role="alert" aria-live="assertive" aria-atomic="true" data-bs-autohide="false">
+                <div class="d-flex align-items-start gap-2 p-3">
+                    <span class="icon-bubble sm amber"><i class="bi bi-exclamation-triangle"></i></span>
+                    <div class="flex-grow-1 small pt-1 text-ink">@TempData["WarningMessage"]</div>
                     <button type="button" class="btn-close btn-sm" data-bs-dismiss="toast" aria-label="Đóng"></button>
                 </div>
             </div>

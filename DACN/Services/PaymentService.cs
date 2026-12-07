@@ -39,6 +39,9 @@ namespace DACN.Services
 
         /// <summary>Tính trước số tiền được hoàn nếu hủy ngay bây giờ (cho popup xác nhận).</summary>
         Task<CancelPreview> PreviewCancelAsync(int bookingId, string userId);
+
+        /// <summary>Các đơn được thanh toán chung 1 lần với đơn này (đơn đặt nhiều sân cùng mã nhóm).</summary>
+        Task<List<Models.Booking>> GetPayableGroupAsync(Models.Booking lead, string userId);
     }
 
     public partial class PaymentService : IPaymentService
@@ -76,15 +79,34 @@ namespace DACN.Services
         private static string OtpKey(int bookingId, string userId) => $"pay-otp:{bookingId}:{userId}";
         private static byte[] HashOtp(string otp) => SHA256.HashData(Encoding.UTF8.GetBytes(otp));
 
+        /// <summary>
+        /// Các đơn được thanh toán chung với đơn <paramref name="lead"/>: đơn lẻ → chính nó;
+        /// đơn đặt nhiều sân (có mã nhóm) → mọi đơn cùng nhóm của khách còn đang chờ thanh toán.
+        /// </summary>
+        public async Task<List<Models.Booking>> GetPayableGroupAsync(Models.Booking lead, string userId)
+        {
+            if (string.IsNullOrEmpty(lead.GroupCode)) return new List<Models.Booking> { lead };
+            var members = await _db.Bookings.AsNoTracking()
+                .Include(b => b.Court)
+                .Where(b => b.GroupCode == lead.GroupCode && b.CustomerId == userId)
+                .OrderBy(b => b.Id)
+                .ToListAsync();
+            var payable = members.Where(m => PayBlockReason(m, userId) == null).ToList();
+            return payable.Count > 0 ? payable : new List<Models.Booking> { lead };
+        }
+
         public async Task<PaymentResult> RequestPaymentOtpAsync(int bookingId, string userId)
         {
             var b = await _db.Bookings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == bookingId);
             var problem = PayBlockReason(b, userId);
             if (problem != null) return PaymentResult.Fail(problem);
 
+            // Đơn đặt nhiều sân: 1 mã OTP thanh toán cho cả nhóm
+            var group = await GetPayableGroupAsync(b!, userId);
+
             // Báo thiếu tiền ngay từ bước xin mã cho khách đỡ mất công
             var account = await _bank.EnsureAccountAsync(userId);
-            var amount = Money.ToVnd(b!.TotalAmount);
+            var amount = group.Sum(x => Money.ToVnd(x.TotalAmount));
             if (account.Balance < amount)
                 return InsufficientResult(account.Balance, amount);
 
@@ -164,52 +186,83 @@ namespace DACN.Services
                 var problem = PayBlockReason(b, userId);
                 if (problem != null) return PaymentResult.Fail(problem);
 
-                var ownerId = await _db.Courts.Where(c => c.Id == b!.CourtId).Select(c => c.Facility!.OwnerId).FirstAsync();
-                var ownerAccount = await _bank.EnsureAccountAsync(ownerId);
-                var amount = Money.ToVnd(b!.TotalAmount);
+                // Đơn đặt nhiều sân: khóa và thanh toán luôn các đơn cùng nhóm còn chờ thanh toán
+                var members = new List<Models.Booking> { b! };
+                if (!string.IsNullOrEmpty(b!.GroupCode))
+                {
+                    var groupCode = b.GroupCode;
+                    var locked = await _db.Bookings
+                        .FromSqlInterpolated($"SELECT * FROM Bookings WITH (UPDLOCK, ROWLOCK) WHERE GroupCode = {groupCode} AND CustomerId = {userId}")
+                        .AsNoTracking()
+                        .ToListAsync();
+                    members = locked.Where(m => m.Id == b.Id || PayBlockReason(m, userId) == null).OrderBy(m => m.Id).ToList();
+                }
 
-                var txn = await _bank.TransferAsync(customerAccount.Id, ownerAccount.Id, amount, BankTransactionType.Payment,
-                    bookingId, $"Thanh toán đơn #BK-{bookingId}");
+                var ownerId = await _db.Courts.Where(c => c.Id == b.CourtId).Select(c => c.Facility!.OwnerId).FirstAsync();
+                var ownerAccount = await _bank.EnsureAccountAsync(ownerId);
+                var amount = members.Sum(m => Money.ToVnd(m.TotalAmount));
+
+                // Kiểm tra đủ tiền cho cả nhóm trước khi trừ (để báo đúng số tiền cần nạp thêm)
+                var balance = await _db.BankAccounts.Where(a => a.Id == customerAccount.Id).Select(a => a.Balance).FirstAsync();
+                if (balance < amount) return InsufficientResult(balance, amount);
 
                 var now = UtcNow;
-                await _db.Bookings.Where(x => x.Id == bookingId).ExecuteUpdateAsync(s => s
-                    .SetProperty(x => x.Status, BookingStatus.Confirmed)
-                    .SetProperty(x => x.PaymentStatus, PaymentStatus.Paid)
-                    .SetProperty(x => x.PaidAt, now)
-                    .SetProperty(x => x.PaymentMethod, "Ví DatSan247")
-                    .SetProperty(x => x.PaymentTransactionRef, $"GD{txn.Id}"));
-
-                // Sắp tới giờ chơi: mail vé gửi ngay bên dưới đã đủ thông tin → đánh dấu đã nhắc để không gửi thêm mail "nhắc lịch" trùng
-                if (BookingRules.StartsAt(b) - LocalNow <= TimeSpan.FromHours(BookingLifecycleService.ReminderHours))
+                Models.BankTransaction? lastTxn = null;
+                var txnIds = new List<long>();
+                foreach (var m in members)
                 {
-                    await _db.Bookings.Where(x => x.Id == bookingId && x.ReminderSentAt == null)
-                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReminderSentAt, now));
+                    var memberId = m.Id;
+                    var txn = await _bank.TransferAsync(customerAccount.Id, ownerAccount.Id, Money.ToVnd(m.TotalAmount), BankTransactionType.Payment,
+                        memberId, members.Count > 1 ? $"Thanh toán đơn #BK-{memberId} (nhóm {m.GroupCode})" : $"Thanh toán đơn #BK-{memberId}");
+                    lastTxn = txn;
+                    txnIds.Add(txn.Id);
+
+                    await _db.Bookings.Where(x => x.Id == memberId).ExecuteUpdateAsync(s => s
+                        .SetProperty(x => x.Status, BookingStatus.Confirmed)
+                        .SetProperty(x => x.PaymentStatus, PaymentStatus.Paid)
+                        .SetProperty(x => x.PaidAt, now)
+                        .SetProperty(x => x.PaymentMethod, "Ví DatSan247")
+                        .SetProperty(x => x.PaymentTransactionRef, $"GD{txn.Id}"));
+
+                    // Sắp tới giờ chơi: mail vé gửi ngay bên dưới đã đủ thông tin → đánh dấu đã nhắc để không gửi thêm mail "nhắc lịch" trùng
+                    if (BookingRules.StartsAt(m) - LocalNow <= TimeSpan.FromHours(BookingLifecycleService.ReminderHours))
+                    {
+                        await _db.Bookings.Where(x => x.Id == memberId && x.ReminderSentAt == null)
+                            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReminderSentAt, now));
+                    }
                 }
 
                 await tx.CommitAsync();
 
+                var codes = string.Join(", ", members.Select(m => $"#BK-{m.Id}"));
+                var gdText = string.Join(", ", txnIds.Select(id => $"#{id}"));
                 await NotifySafeAsync(async () => await _notifications.NotifyFacilityOwnerAsync(await FacilityIdOf(b.CourtId),
-                    $"Đơn #BK-{bookingId} đã thanh toán qua ví",
-                    $"{b.CustomerName} đã thanh toán {Money.Vnd(amount)}. Tiền đã vào ví của bạn (GD #{txn.Id}).",
-                    $"/Owner/Facility/Bookings?q={bookingId}", "bi-wallet2", "green"));
+                    members.Count > 1 ? $"Đơn nhóm {b.GroupCode} ({members.Count} sân) đã thanh toán qua ví" : $"Đơn #BK-{bookingId} đã thanh toán qua ví",
+                    $"{b.CustomerName} đã thanh toán {Money.Vnd(amount)} cho {codes}. Tiền đã vào ví của bạn (GD {gdText}).",
+                    $"/Owner/Facility/Bookings?q={(members.Count > 1 ? b.GroupCode : bookingId.ToString())}", "bi-wallet2", "green"));
 
                 // Gửi vé điện tử cho khách (thông báo trên web + email thật nếu Admin đã cấu hình SMTP)
                 await NotifySafeAsync(async () =>
                 {
-                    var place = await _db.Courts.Where(c => c.Id == b.CourtId)
-                        .Select(c => new { Court = c.Name, Facility = c.Facility!.Name, c.Facility.Address })
-                        .FirstAsync();
+                    var courtIds = members.Select(m => m.CourtId).Distinct().ToList();
+                    var places = await _db.Courts.Where(c => courtIds.Contains(c.Id))
+                        .Select(c => new { c.Id, Court = c.Name, Facility = c.Facility!.Name, c.Facility.Address })
+                        .ToListAsync();
+                    var place = places.First(p => p.Id == b.CourtId);
+                    var tickets = string.Join("; ", members.Select(m =>
+                        $"{places.First(p => p.Id == m.CourtId).Court} {m.BookingDate:dd/MM/yyyy} {BookingRules.Hm(m.StartTime)}–{BookingRules.Hm(m.EndTime)} (mã vé {TicketCode.Pretty(m.CheckInCode)})"));
                     await _notifications.NotifyUserAsync(userId,
-                        $"Đặt sân thành công · Vé #BK-{bookingId}",
-                        $"{place.Facility} · {place.Court} · {b.BookingDate:dd/MM/yyyy} {BookingRules.Hm(b.StartTime)}–{BookingRules.Hm(b.EndTime)}. " +
-                        $"Đã thanh toán {Money.Vnd(amount)} qua ví (GD #{txn.Id}). " +
-                        $"Mã vé: {TicketCode.Pretty(b.CheckInCode)} — đưa mã này cho nhân viên sân khi đến. Địa chỉ: {place.Address}",
+                        members.Count > 1 ? $"Đặt {members.Count} sân thành công · Nhóm {b.GroupCode}" : $"Đặt sân thành công · Vé #BK-{bookingId}",
+                        $"{place.Facility} · {tickets}. " +
+                        $"Đã thanh toán {Money.Vnd(amount)} qua ví (GD {gdText}). " +
+                        $"Đưa mã vé cho nhân viên sân khi đến. Địa chỉ: {place.Address}",
                         $"/Booking/Confirmation?bookingId={bookingId}", "bi-ticket-perforated", "green", sendEmail: true);
                 });
 
-                return new PaymentResult(true, $"Thanh toán thành công {Money.Vnd(amount)}! Số dư còn lại: {Money.Vnd(txn.FromBalanceAfter ?? 0)}.")
+                return new PaymentResult(true, (members.Count > 1 ? $"Thanh toán thành công {members.Count} sân, tổng {Money.Vnd(amount)}!" : $"Thanh toán thành công {Money.Vnd(amount)}!")
+                    + $" Số dư còn lại: {Money.Vnd(lastTxn?.FromBalanceAfter ?? 0)}.")
                 {
-                    TransactionId = txn.Id
+                    TransactionId = lastTxn?.Id
                 };
             }
             catch (InsufficientFundsException ex)

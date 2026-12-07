@@ -8,7 +8,9 @@ namespace DACN.Models.DTOs
         Available,
         Booked,
         PendingPayment,
-        PastTime
+        PastTime,
+        /// <summary>Sân đang có lịch bảo trì trong khung giờ này.</summary>
+        Maintenance
     }
 
     public class TimeSlotMatrixDto
@@ -23,5 +25,6 @@ namespace DACN.Models.DTOs
         public int? BookingId { get; set; }
         public string? BookedByCustomerName { get; set; }
         public BookingStatus? BookingStatus { get; set; }
+        public string? MaintenanceReason { get; set; }
     }
 }

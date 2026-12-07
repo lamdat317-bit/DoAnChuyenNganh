@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DACN.Areas.Admin.Controllers
 {
     [Area("Admin")]
-    [Authorize(Roles = AppRoles.Admin)]
+    [Authorize(Roles = AppRoles.Owner)]
     public class DashboardController : Controller
     {
         private readonly IUnitOfWork _unitOfWork;
@@ -54,7 +54,7 @@ namespace DACN.Areas.Admin.Controllers
             {
                 TotalUsers = users.Count,
                 TotalCustomers = users.Count(r => r == UserRole.Customer),
-                TotalOwners = users.Count(r => r == UserRole.FacilityOwner),
+                TotalManagers = users.Count(r => r == UserRole.FacilityManager),
                 TotalFacilities = facilities.Count,
                 TotalCourts = facilities.Sum(f => f.Courts.Count),
                 TotalBookings = bookings.Count,

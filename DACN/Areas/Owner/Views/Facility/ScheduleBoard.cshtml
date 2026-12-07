@@ -10,6 +10,19 @@
     var blocks = DACN.Services.BookingRules.HourBlocks(Model.Facility);
     string Hm(TimeSpan t) => DACN.Services.BookingRules.Hm(t);
     string InputHm(TimeSpan t) => t >= DACN.Services.BookingRules.EndOfDay ? "00:00" : Hm(t);
+    List<DACN.Models.CourtMaintenance> MaintOf(int courtId) =>
+        Model.CourtMaintenances.TryGetValue(courtId, out var ms) ? ms : new List<DACN.Models.CourtMaintenance>();
+    List<DACN.Models.Booking> BookingsOf(int courtId) =>
+        Model.CourtBookings.TryGetValue(courtId, out var bs) ? bs : new List<DACN.Models.Booking>();
+    // Sân con còn trống (đang hoạt động, không có đơn, không bảo trì) cùng khung giờ với đơn → để chuyển sân
+    string FreeCourtsJson(DACN.Models.Booking b) => System.Text.Json.JsonSerializer.Serialize(
+        Model.Facility.Courts
+            .Where(c => c.IsActive && c.Id != b.CourtId)
+            .Where(c => !BookingsOf(c.Id).Any(x => x.StartTime < b.EndTime && b.StartTime < x.EndTime))
+            .Where(c => DACN.Services.BookingRules.FindMaintenance(MaintOf(c.Id), Model.SelectedDate, b.StartTime, b.EndTime) == null)
+            .OrderBy(c => c.Name)
+            .Select(c => new { id = c.Id, name = c.Name }));
+    var canTransferDay = Model.SelectedDate >= DateOnly.FromDateTime(DateTime.Today);
 }
 
 <div class="page-header">
@@ -31,6 +44,7 @@
                         }
                     </select>
                 }
+                <a asp-action="Maintenance" asp-route-facilityId="@Model.Facility.Id" class="btn btn-light btn-sm"><i class="bi bi-tools me-1"></i>Bảo trì sân</a>
                 @if (Model.Facility.Courts.Any())
                 {
                     <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#quickBookModal"
@@ -63,7 +77,10 @@
             <span><span class="legend-dot" style="background:#fef3c7;border-color:#f59e0b"></span> Chờ thu tiền (<strong class="text-ink">@allBookings.Count(b => b.PaymentStatus == PaymentStatus.Unpaid)</strong>)</span>
             <span><span class="legend-dot" style="background:var(--violet-50);border-color:var(--violet)"></span> Chờ xác nhận CK (<strong class="text-ink">@allBookings.Count(b => b.PaymentStatus == PaymentStatus.AwaitingVerification)</strong>)</span>
             <span><span class="legend-dot" style="background:#e0f2fe;border-color:#0284c7"></span> Đã hoàn thành (<strong class="text-ink">@allBookings.Count(b => b.Status == BookingStatus.Completed)</strong>)</span>
-            <span class="fw-semibold text-ink">Doanh thu: @allBookings.Where(b => b.PaymentStatus == PaymentStatus.Paid).Sum(b => b.TotalAmount).ToString("N0")đ</span>
+            @if (User.IsInRole(DACN.Services.AppRoles.Owner)) // doanh thu chỉ Chủ sân được xem
+            {
+                <span class="fw-semibold text-ink">Doanh thu: @allBookings.Where(b => b.PaymentStatus == PaymentStatus.Paid).Sum(b => b.TotalAmount).ToString("N0")đ</span>
+            }
         </div>
     </div>
 
@@ -85,31 +102,54 @@
                 }
                 @foreach (var court in Model.Facility.Courts.OrderBy(c => c.Name))
                 {
-                    var bookings = Model.CourtBookings.ContainsKey(court.Id) ? Model.CourtBookings[court.Id] : new List<DACN.Models.Booking>();
+                    var bookings = BookingsOf(court.Id);
+                    var courtMaint = MaintOf(court.Id);
                     <tr>
                         <td class="court-col text-start">
                             <div class="d-flex align-items-center gap-2">
                                 <span class="status-dot @(court.IsActive ? "on" : "off")"></span>
                                 <span class="fw-semibold text-ink">@court.Name</span>
+                                @if (!court.IsActive)
+                                {
+                                    <span class="badge-soft neutral" title="Sân đang tạm ngưng">Tạm ngưng</span>
+                                }
+                                else if (courtMaint.Any())
+                                {
+                                    <a asp-action="Maintenance" asp-route-facilityId="@Model.Facility.Id" class="badge-soft warning text-decoration-none" title="@string.Join("; ", courtMaint.Select(m => DACN.Services.BookingRules.MaintenanceText(m) + (m.Reason != null ? " · " + m.Reason : "")))"><i class="bi bi-tools"></i> Bảo trì</a>
+                                }
                             </div>
                         </td>
                         @foreach (var (hour, nextHour) in blocks)
                         {
                             var b = bookings.FirstOrDefault(x => hour < x.EndTime && nextHour > x.StartTime);
+                            var maint = DACN.Services.BookingRules.FindMaintenance(courtMaint, Model.SelectedDate, hour, nextHour);
                             <td class="sb-cell">
                                 @if (b != null)
                                 {
                                     var isPaid = b.PaymentStatus == PaymentStatus.Paid;
                                     var cls = b.Status == BookingStatus.Completed ? "done" : (isPaid ? "paid" : b.PaymentStatus == PaymentStatus.AwaitingVerification ? "verify" : "unpaid");
                                     var name = b.CustomerName ?? b.Customer?.FullName ?? "Khách";
-                                    <div class="sb-booked @cls" role="button" tabindex="0" data-bs-toggle="modal" data-bs-target="#bookingDetailModal"
+                                    var conflict = b.Status != BookingStatus.Completed
+                                                   && DACN.Services.BookingRules.FindMaintenance(courtMaint, Model.SelectedDate, b.StartTime, b.EndTime) != null;
+                                    var canTransfer = canTransferDay && b.Status != BookingStatus.Completed
+                                                      && DACN.Services.BookingRules.EndsAt(b) > DateTime.Now;
+                                    <div class="sb-booked @cls @(conflict ? "conflict" : "")" role="button" tabindex="0" data-bs-toggle="modal" data-bs-target="#bookingDetailModal"
                                          data-id="@b.Id" data-name="@name" data-phone="@(b.CustomerPhone ?? b.Customer?.PhoneNumber ?? "—")"
                                          data-court="@court.Name" data-time="@DACN.Services.BookingRules.Hm(b.StartTime) – @DACN.Services.BookingRules.Hm(b.EndTime)"
                                          data-amount="@((long)b.TotalAmount)" data-paid="@(isPaid ? "1" : "0")" data-pay="@b.PaymentStatus" data-status="@b.Status"
                                          data-proof="@(b.PaymentProofImage ?? "")" data-note="@(b.Note ?? "")"
-                                         title="#BK-@b.Id · @name">
-                                        <span class="fw-bold text-truncate">@name</span>
-                                        <span class="text-truncate" style="opacity:.8">#@b.Id</span>
+                                         data-group="@(b.GroupCode ?? "")" data-transfer-note="@(b.TransferNote ?? "")"
+                                         data-conflict="@(conflict ? "1" : "0")" data-can-transfer="@(canTransfer ? "1" : "0")"
+                                         data-free="@(canTransfer ? FreeCourtsJson(b) : "[]")"
+                                         title="#BK-@b.Id · @name@(conflict ? " · TRÙNG LỊCH BẢO TRÌ" : "")">
+                                        <span class="fw-bold text-truncate">@if (conflict) {<i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>}@name</span>
+                                        <span class="text-truncate" style="opacity:.8">#@b.Id@(b.GroupCode != null ? " · nhóm" : "")</span>
+                                    </div>
+                                }
+                                else if (maint != null || !court.IsActive)
+                                {
+                                    <div class="sb-maintenance" title="@(maint != null ? DACN.Services.BookingRules.MaintenanceText(maint) + (maint.Reason != null ? " · " + maint.Reason : "") : "Sân tạm ngưng")">
+                                        <i class="bi bi-tools"></i>@(maint != null ? "Bảo trì" : "Ngưng")
                                     </div>
                                 }
                                 else
@@ -126,7 +166,7 @@
         </table>
     </div>
     </div>
-    <div class="small text-muted"><i class="bi bi-info-circle me-1"></i>Bấm ô trống để đặt nhanh tại quầy, bấm ô đã đặt để thu tiền, xác nhận hoặc hủy.</div>
+    <div class="small text-muted"><i class="bi bi-info-circle me-1"></i>Bấm ô trống để đặt nhanh tại quầy (chọn được nhiều sân cùng giờ), bấm ô đã đặt để thu tiền, xác nhận, chuyển sân hoặc hủy. Ô sọc chéo là giờ bảo trì; đơn viền đỏ đang trùng lịch bảo trì.</div>
 </div>
 
 <!-- Booking detail -->
@@ -147,6 +187,23 @@
                 <div class="summary-row"><span class="k">Sân</span><span class="v" id="bdCourt"></span></div>
                 <div class="summary-row"><span class="k">Giờ</span><span class="v" id="bdTime"></span></div>
                 <div class="summary-row" id="bdNoteRow"><span class="k">Ghi chú</span><span class="v" id="bdNote"></span></div>
+                <div class="summary-row" id="bdGroupRow"><span class="k">Đơn nhóm</span><span class="v" id="bdGroup"></span></div>
+                <div class="small rounded-3 px-2 py-1 mt-2" id="bdTransferNote" style="background:#e0f2fe;color:#075985;display:none;"></div>
+                <div class="alert alert-danger small py-2 mt-2 mb-0" id="bdConflict" style="display:none;"><i class="bi bi-exclamation-triangle me-1"></i>Đơn này trùng lịch bảo trì của sân. Hãy chuyển sang sân khác hoặc hủy đơn.</div>
+                <form asp-action="TransferBooking" method="post" id="formTransfer" class="mt-3 p-3 rounded-3 border" style="display:none;">
+                    <input type="hidden" name="bookingId" class="bd-id" />
+                    <input type="hidden" name="returnAction" value="ScheduleBoard" />
+                    <input type="hidden" name="facilityId" value="@Model.Facility.Id" />
+                    <input type="hidden" name="date" value="@dateStr" />
+                    <label class="form-label small fw-semibold mb-1" for="tfCourt"><i class="bi bi-arrow-left-right me-1"></i>Chuyển sang sân (cùng giờ)</label>
+                    <div class="d-flex gap-2">
+                        <select name="targetCourtId" id="tfCourt" class="form-select form-select-sm"></select>
+                        <button type="submit" class="btn btn-primary btn-sm text-nowrap">Chuyển sân</button>
+                    </div>
+                    <input type="text" name="reason" class="form-control form-control-sm mt-2" maxlength="150" placeholder="Lý do (không bắt buộc), VD: sân 5A hỏng đèn" />
+                    <div class="small text-muted mt-1">Giữ nguyên giờ, số tiền và mã vé; khách được báo qua thông báo / email.</div>
+                </form>
+                <div class="small text-muted mt-3" id="tfNone" style="display:none;"><i class="bi bi-info-circle me-1"></i>Không còn sân con nào trống cùng khung giờ để chuyển.</div>
                 <div id="bdProofBox" class="mt-3 text-center" style="display:none;">
                     <div class="small text-muted mb-1">Biên lai chuyển khoản</div>
                     <a id="bdProofLink" href="#" target="_blank" rel="noopener"><img id="bdProofImg" src="" alt="Biên lai" class="img-fluid rounded border" style="max-height:180px;" /></a>
@@ -215,13 +272,16 @@
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label" for="qbCourtId">Sân</label>
-                        <select name="courtId" id="qbCourtId" class="form-select">
+                        <label class="form-label">Sân <span class="text-muted fw-normal small">(tích nhiều sân để đặt cùng giờ)</span></label>
+                        <div class="border rounded-3 p-2 d-flex flex-wrap gap-2" id="qbCourts">
                             @foreach (var c in Model.Facility.Courts.OrderBy(c => c.Name))
                             {
-                                <option value="@c.Id">@c.Name@(c.IsActive ? "" : " (tạm ngưng)")</option>
+                                <label class="form-check form-check-inline m-0 px-2 py-1 rounded-2 border @(c.IsActive ? "" : "opacity-50")">
+                                    <input class="form-check-input ms-0 me-1 qb-court" type="checkbox" name="courtIds" value="@c.Id" @(c.IsActive ? "" : "disabled") />
+                                    <span class="small">@c.Name@(c.IsActive ? "" : " (tạm ngưng)")</span>
+                                </label>
                             }
-                        </select>
+                        </div>
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6"><label class="form-label" for="qbStartTime">Bắt đầu</label><input type="time" name="startTime" id="qbStartTime" class="form-control" required /></div>
@@ -232,7 +292,7 @@
                         <div class="col-6"><label class="form-label" for="qbPhone">Điện thoại</label><input type="tel" name="customerPhone" id="qbPhone" class="form-control" placeholder="Không bắt buộc" /></div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label" for="qbAmount">Giá riêng (đ)</label>
+                        <label class="form-label" for="qbAmount">Giá riêng mỗi sân (đ)</label>
                         <input type="number" name="totalAmount" id="qbAmount" class="form-control" step="1000" min="0" placeholder="Để trống = tính theo bảng giá" />
                     </div>
                     <div class="form-check form-switch">
@@ -284,6 +344,27 @@
             const btnCancel = document.getElementById('btnCancelBooking');
             btnCancel.dataset.confirm = '0';
             btnCancel.innerHTML = '<i class="bi bi-x-circle me-1"></i>Hủy đơn';
+
+            // Đơn nhóm / đã chuyển sân / trùng bảo trì
+            document.getElementById('bdGroup').textContent = d.group || '';
+            document.getElementById('bdGroupRow').style.display = d.group ? '' : 'none';
+            const tn = document.getElementById('bdTransferNote');
+            tn.textContent = d.transferNote || '';
+            tn.style.display = d.transferNote ? '' : 'none';
+            document.getElementById('bdConflict').style.display = d.conflict === '1' ? '' : 'none';
+
+            // Chuyển sân: danh sách sân con còn trống cùng khung giờ
+            const formTransfer = document.getElementById('formTransfer');
+            const tfNone = document.getElementById('tfNone');
+            const select = document.getElementById('tfCourt');
+            let free = [];
+            try { free = JSON.parse(d.free || '[]'); } catch (err) { free = []; }
+            select.innerHTML = '';
+            free.forEach(function (c) { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name; select.appendChild(o); });
+            const canTransfer = d.canTransfer === '1' && d.status !== 'Cancelled';
+            formTransfer.style.display = canTransfer && free.length ? '' : 'none';
+            tfNone.style.display = canTransfer && !free.length ? '' : 'none';
+            formTransfer.querySelector('input[name=reason]').value = '';
         });
 
         // Bấm Hủy 2 lần để xác nhận (tránh hủy nhầm)
@@ -307,9 +388,15 @@
 
         document.getElementById('quickBookModal').addEventListener('show.bs.modal', function (e) {
             const d = e.relatedTarget.dataset;
-            document.getElementById('qbCourtId').value = d.courtId;
+            document.querySelectorAll('.qb-court').forEach(function (chk) { chk.checked = chk.value === String(d.courtId) && !chk.disabled; });
             document.getElementById('qbStartTime').value = d.start;
             document.getElementById('qbEndTime').value = d.end;
+        });
+        document.querySelector('#quickBookModal form').addEventListener('submit', function (e) {
+            if (!document.querySelector('.qb-court:checked')) {
+                e.preventDefault();
+                alert('Vui lòng chọn ít nhất một sân.');
+            }
         });
 
         document.querySelectorAll('.sb-booked').forEach(function (el) {

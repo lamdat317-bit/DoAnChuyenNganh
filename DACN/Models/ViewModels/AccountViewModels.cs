@@ -122,7 +122,10 @@ namespace DACN.Models.ViewModels
 
         [Required]
         [Display(Name = "Vai trò phân quyền")]
-        public UserRole Role { get; set; } = UserRole.FacilityOwner;
+        public UserRole Role { get; set; } = UserRole.FacilityManager;
+
+        /// <summary>Cụm sân giao cho Quản lý sân (chỉ dùng khi Role = FacilityManager).</summary>
+        public List<int>? FacilityIds { get; set; }
     }
 
     public class ForgotPasswordViewModel

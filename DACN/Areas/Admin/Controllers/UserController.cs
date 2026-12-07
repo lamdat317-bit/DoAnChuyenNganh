@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DACN.Areas.Admin.Controllers
 {
     [Area("Admin")]
-    [Authorize(Roles = AppRoles.Admin)]
+    [Authorize(Roles = AppRoles.Owner)]
     public class UserController : Controller
     {
         private readonly UserManager<ApplicationUser> _userManager;
@@ -47,32 +47,51 @@ namespace DACN.Areas.Admin.Controllers
                 ViewBag.SelectedRole = role;
             }
 
-            var allUsers = await _userManager.Users.ToListAsync();
-            ViewBag.TotalUsers = allUsers.Count;
-            ViewBag.TotalManagers = allUsers.Count(u => u.Role == UserRole.FacilityOwner);
-            ViewBag.TotalCustomers = allUsers.Count(u => u.Role == UserRole.Customer);
-            ViewBag.TotalAdmins = allUsers.Count(u => u.Role == UserRole.Admin);
+            var roles = await _userManager.Users.Select(u => u.Role).ToListAsync();
+            ViewBag.TotalUsers = roles.Count;
+            ViewBag.TotalCustomers = roles.Count(r => r == UserRole.Customer);
+            ViewBag.TotalManagers = roles.Count(r => r == UserRole.FacilityManager);
+            ViewBag.TotalOwners = roles.Count(r => r == UserRole.Owner);
 
             var users = await query.OrderByDescending(u => u.CreatedAt).ToListAsync();
+
+            // Cụm sân mà từng Quản lý sân đang được giao (hiển thị cạnh vai trò)
+            var db = _unitOfWork.Context;
+            ViewBag.FacilitiesByManager = (await db.FacilityStaffs
+                    .Select(s => new { s.UserId, s.Facility.Name })
+                    .ToListAsync())
+                .GroupBy(x => x.UserId)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Name).OrderBy(n => n).ToList());
+            ViewBag.AllFacilities = await db.Facilities
+                .OrderBy(f => f.Name)
+                .Select(f => new FacilityOption(f.Id, f.Name))
+                .ToListAsync();
             return View(users);
         }
 
-        // POST: /Admin/User/CreateManager (Chỉ Admin mới có quyền tạo tài khoản Quản lý / Chủ sân)
+        // POST: /Admin/User/CreateManager - Chủ sân cấp tài khoản Quản lý sân (kèm cụm sân được giao) hoặc Chủ sân khác
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> CreateManager(CreateManagerViewModel model, [FromServices] IBankService bank)
+        public async Task<IActionResult> CreateManager(CreateManagerViewModel model, [FromServices] IBankService bank,
+            [FromServices] INotificationService notifications, string? returnUrl)
         {
-            if (!ModelState.IsValid)
+            // Tạo từ nút "Thêm quản lý" trên thẻ cụm sân thì quay lại trang Quản lý sân
+            IActionResult Back() => !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl)
+                ? LocalRedirect(returnUrl)
+                : RedirectToAction(nameof(Index));
+
+            if (!ModelState.IsValid || (model.Role != UserRole.FacilityManager && model.Role != UserRole.Owner))
             {
-                TempData["ErrorMessage"] = "Thông tin tạo tài khoản không hợp lệ. Vui lòng kiểm tra lại.";
-                return RedirectToAction(nameof(Index));
+                var firstError = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).FirstOrDefault(m => !string.IsNullOrEmpty(m));
+                TempData["ErrorMessage"] = "Thông tin tạo tài khoản không hợp lệ: " + (firstError ?? "vui lòng kiểm tra lại.");
+                return Back();
             }
 
             var existing = await _userManager.FindByEmailAsync(model.Email);
             if (existing != null)
             {
                 TempData["ErrorMessage"] = $"Email '{model.Email}' đã được đăng ký trong hệ thống.";
-                return RedirectToAction(nameof(Index));
+                return Back();
             }
 
             var user = new ApplicationUser
@@ -81,7 +100,7 @@ namespace DACN.Areas.Admin.Controllers
                 Email = model.Email.Trim(),
                 FullName = model.FullName.Trim(),
                 PhoneNumber = model.PhoneNumber.Trim(),
-                Role = model.Role, // Quản lý cơ sở (FacilityOwner) hoặc Quản trị viên (Admin)
+                Role = model.Role, // Quản lý sân (FacilityManager) hoặc Chủ sân (Owner)
                 CreatedAt = DateTime.UtcNow,
                 EmailConfirmed = true
             };
@@ -91,15 +110,37 @@ namespace DACN.Areas.Admin.Controllers
             if (result.Succeeded)
             {
                 await bank.EnsureAccountAsync(user.Id); // mỗi tài khoản có sẵn 1 ví ngân hàng ảo
-                var roleName = model.Role == UserRole.FacilityOwner ? "Chủ Sân / Quản Lý Cơ Sở" : "Quản Trị Viên (Admin)";
-                TempData["SuccessMessage"] = $"Đã cấp tài khoản [{roleName}] thành công cho: {user.FullName} ({user.Email})!";
+
+                var assignedNames = new List<string>();
+                if (model.Role == UserRole.FacilityManager && model.FacilityIds is { Count: > 0 })
+                {
+                    var db = _unitOfWork.Context;
+                    var facilities = await db.Facilities.Where(f => model.FacilityIds.Contains(f.Id)).Select(f => new { f.Id, f.Name }).ToListAsync();
+                    db.FacilityStaffs.AddRange(facilities.Select(f => new FacilityStaff { FacilityId = f.Id, UserId = user.Id, AssignedAt = DateTime.UtcNow }));
+                    await db.SaveChangesAsync();
+                    assignedNames = facilities.Select(f => f.Name).ToList();
+
+                    if (assignedNames.Count > 0)
+                    {
+                        await notifications.NotifyUserAsync(user.Id,
+                            assignedNames.Count == 1 ? $"Bạn được giao quản lý {assignedNames[0]}" : $"Bạn được giao quản lý {assignedNames.Count} cụm sân",
+                            "Chủ sân vừa giao cho bạn phụ trách: bảng lịch, đơn đặt sân, soát vé, bảo trì và bảng giá.",
+                            "/Owner/Facility/Index", "bi-person-badge", "blue");
+                    }
+                }
+
+                var note = model.Role != UserRole.FacilityManager ? ""
+                    : assignedNames.Count == 1 ? $" Đã giao quản lý {assignedNames[0]}."
+                    : assignedNames.Count > 1 ? $" Đã giao {assignedNames.Count} cụm sân."
+                    : " Chưa giao cụm sân nào, hãy giao ở trang Quản lý sân.";
+                TempData["SuccessMessage"] = $"Đã cấp tài khoản [{AppRoles.Label(model.Role)}] cho {user.FullName} ({user.Email}).{note}";
             }
             else
             {
                 TempData["ErrorMessage"] = "Lỗi khi tạo tài khoản: " + string.Join("; ", result.Errors.Select(e => e.Description));
             }
 
-            return RedirectToAction(nameof(Index));
+            return Back();
         }
 
         // POST: /Admin/User/DeleteUser
@@ -114,10 +155,11 @@ namespace DACN.Areas.Admin.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
-            // Ngăn chặn xóa tài khoản Admin mặc định
-            if (user.Email == "admin@datsan247.vn")
+            // Không tự xóa mình, không xóa Chủ sân cuối cùng còn hoạt động (mất quyền quản trị hệ thống)
+            var protectedReason = await ProtectedReasonAsync(user);
+            if (protectedReason != null)
             {
-                TempData["ErrorMessage"] = "Không thể xóa tài khoản Quản Trị Viên mặc định của hệ thống.";
+                TempData["ErrorMessage"] = protectedReason;
                 return RedirectToAction(nameof(Index));
             }
 
@@ -178,7 +220,7 @@ namespace DACN.Areas.Admin.Controllers
             return RedirectToAction(nameof(Index));
         }
 
-        // POST: /Admin/User/ChangeRole - Đổi vai trò tài khoản (Khách hàng / Chủ sân / Admin)
+        // POST: /Admin/User/ChangeRole - Đổi vai trò tài khoản (Khách hàng / Quản lý sân / Chủ sân)
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ChangeRole(string id, UserRole role)
@@ -190,25 +232,39 @@ namespace DACN.Areas.Admin.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
-            if (user.Email == "admin@datsan247.vn" || user.Id == _userManager.GetUserId(User))
+            if (user.Role == role)
+                return RedirectToAction(nameof(Index));
+
+            var protectedReason = await ProtectedReasonAsync(user);
+            if (protectedReason != null)
             {
-                TempData["ErrorMessage"] = "Không thể tự đổi vai trò của chính mình hoặc của Admin mặc định.";
+                TempData["ErrorMessage"] = protectedReason;
                 return RedirectToAction(nameof(Index));
             }
 
-            if (user.Role == UserRole.FacilityOwner && role != UserRole.FacilityOwner && role != UserRole.Admin
-                && await _unitOfWork.Facilities.AnyAsync(f => f.OwnerId == id))
+            // Tiền đặt sân của cụm sân chảy vào ví của Chủ sân sở hữu => không hạ quyền người đang sở hữu cụm sân
+            if (user.Role == UserRole.Owner && await _unitOfWork.Facilities.AnyAsync(f => f.OwnerId == id))
             {
-                TempData["ErrorMessage"] = $"{user.FullName} đang sở hữu cụm sân nên không thể hạ xuống Khách hàng.";
+                TempData["ErrorMessage"] = $"{user.FullName} đang sở hữu cụm sân (nhận tiền đặt sân) nên không thể hạ quyền.";
                 return RedirectToAction(nameof(Index));
             }
 
-            user.Role = role;
-            await _userManager.UpdateAsync(user);
-            // Đổi security stamp để cookie của người đó được làm mới với quyền mới
-            await _userManager.UpdateSecurityStampAsync(user);
+            var db = _unitOfWork.Context;
+            await using (var tx = await db.Database.BeginTransactionAsync())
+            {
+                // Rời vai trò Quản lý sân => bỏ toàn bộ phân công cụm sân (Chủ sân đã có quyền trên mọi cụm sân)
+                if (user.Role == UserRole.FacilityManager)
+                    await db.FacilityStaffs.Where(s => s.UserId == id).ExecuteDeleteAsync();
 
-            TempData["SuccessMessage"] = $"Đã đổi vai trò của {user.FullName} thành {RoleLabel(role)}.";
+                user.Role = role;
+                await _userManager.UpdateAsync(user);
+                // Đổi security stamp để cookie của người đó được làm mới với quyền mới
+                await _userManager.UpdateSecurityStampAsync(user);
+                await tx.CommitAsync();
+            }
+
+            var hint = role == UserRole.FacilityManager ? " Hãy giao cụm sân cho người này ở trang Quản lý sân." : "";
+            TempData["SuccessMessage"] = $"Đã đổi vai trò của {user.FullName} thành {AppRoles.Label(role)}.{hint}";
             return RedirectToAction(nameof(Index));
         }
 
@@ -224,13 +280,16 @@ namespace DACN.Areas.Admin.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
-            if (user.Email == "admin@datsan247.vn" || user.Id == _userManager.GetUserId(User))
-            {
-                TempData["ErrorMessage"] = "Không thể khóa chính mình hoặc Admin mặc định.";
-                return RedirectToAction(nameof(Index));
-            }
-
             bool isLocked = user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTimeOffset.UtcNow;
+            if (!isLocked)
+            {
+                var protectedReason = await ProtectedReasonAsync(user);
+                if (protectedReason != null)
+                {
+                    TempData["ErrorMessage"] = protectedReason;
+                    return RedirectToAction(nameof(Index));
+                }
+            }
             await _userManager.SetLockoutEnabledAsync(user, true);
             await _userManager.SetLockoutEndDateAsync(user, isLocked ? null : DateTimeOffset.MaxValue);
             await _userManager.UpdateSecurityStampAsync(user);
@@ -241,12 +300,27 @@ namespace DACN.Areas.Admin.Controllers
             return RedirectToAction(nameof(Index));
         }
 
-        public static string RoleLabel(UserRole role) => role switch
+        /// <summary>
+        /// Lý do không được khóa / xóa / đổi vai trò tài khoản này (null = được phép):
+        /// chính mình, hoặc Chủ sân cuối cùng còn hoạt động (mất Chủ sân thì không ai quản trị được hệ thống).
+        /// </summary>
+        private async Task<string?> ProtectedReasonAsync(ApplicationUser user)
         {
-            UserRole.Admin => "Quản trị viên",
-            UserRole.FacilityOwner => "Chủ sân",
-            _ => "Khách hàng"
-        };
+            if (user.Id == _userManager.GetUserId(User))
+                return "Không thể thao tác lên chính tài khoản của bạn.";
+
+            if (user.Role == UserRole.Owner)
+            {
+                var now = DateTimeOffset.UtcNow;
+                bool otherActiveOwner = await _userManager.Users.AnyAsync(u =>
+                    u.Id != user.Id && u.Role == UserRole.Owner && (u.LockoutEnd == null || u.LockoutEnd < now));
+                if (!otherActiveOwner)
+                    return $"{user.FullName} là Chủ sân cuối cùng còn hoạt động nên không thể khóa, xóa hay hạ quyền.";
+            }
+            return null;
+        }
+
+        public record FacilityOption(int Id, string Name);
     }
 }
 

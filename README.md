@@ -1,6 +1,6 @@
 # DatSan247 — Hệ thống đặt sân thể thao trực tuyến
 
-Đồ án chuyên ngành: website đặt sân bóng đá mini, cầu lông, tennis, pickleball… gồm 3 vai trò **Khách hàng**, **Chủ sân** và **Quản trị viên (Admin)**.
+Đồ án chuyên ngành: website đặt sân bóng đá mini, cầu lông, tennis, pickleball… gồm 3 vai trò **Khách hàng**, **Quản lý sân** và **Chủ sân** (cấp cao nhất).
 
 ## Công nghệ
 
@@ -21,15 +21,18 @@
 - Ghép đội: đăng kèo tìm đồng đội hoặc tìm đối (đội gặp đội), xin vào kèo, đội trưởng duyệt
 - Thông báo trong app, trợ lý chat trả lời bằng dữ liệu thật của hệ thống, quên mật khẩu qua email
 
-**Chủ sân**
-- Tạo cụm sân (chờ Admin duyệt), thêm sân con, khung giờ & bảng giá (hỗ trợ sân mở qua nửa đêm), dịch vụ, ảnh sân
-- Bảng lịch theo ngày của toàn bộ sân con, đặt sân nhanh tại quầy
-- Quản lý đơn, xác nhận thu tiền, hủy đơn (hoàn 100% vào ví khách), xuất danh sách ra file CSV
-- Soát vé bằng quét QR hoặc nhập mã, thống kê doanh thu, trả lời đánh giá, nhận thông báo qua Telegram
+**Quản lý sân** (chỉ trên các cụm sân được Chủ sân giao)
+- Bảng lịch theo ngày của toàn bộ sân con, đặt sân nhanh tại quầy, soát vé bằng quét QR hoặc nhập mã
+- Quản lý đơn, xác nhận thu tiền / chuyển khoản, chuyển sân, hủy đơn (hoàn 100% vào ví khách), lịch bảo trì sân
+- Thêm sân con, sửa bảng giá theo khung giờ (hỗ trợ sân mở qua nửa đêm), dịch vụ, ảnh sân; trả lời đánh giá
+- Thêm cụm sân mới và yêu cầu xóa cụm sân: cả hai đều **chờ Chủ sân duyệt** (cụm sân mới chỉ hiện cho khách sau khi được duyệt; có thể hủy yêu cầu xóa)
+- Không xem được doanh thu / thống kê, không xuất Excel, không xử lý hoàn tiền, không sửa thông tin cụm sân
 
-**Admin**
-- Bảng điều khiển tổng quan, quản lý người dùng (cấp tài khoản chủ sân, đổi vai trò, khóa tài khoản)
-- Duyệt / từ chối cụm sân, xem hộp thư hệ thống, xem sao kê toàn bộ giao dịch ví ảo
+**Chủ sân** (toàn quyền)
+- Mọi việc của Quản lý sân trên tất cả cụm sân, cộng thêm: tạo / sửa / xóa cụm sân ngay không cần duyệt, thống kê doanh thu, xuất CSV, hoàn tiền
+- Giao / bỏ giao Quản lý sân cho từng cụm sân (trang *Quản lý sân*)
+- Trang *Hệ thống*: tổng quan, quản lý người dùng (cấp tài khoản Quản lý sân / Chủ sân, đổi vai trò, khóa tài khoản), *Duyệt cụm sân* (duyệt cụm sân mới, duyệt yêu cầu xóa, bật / tắt hiển thị), sao kê ví ảo
+- Tiền khách thanh toán vào ví của Chủ sân sở hữu cụm sân
 
 ## Yêu cầu
 
@@ -54,21 +57,22 @@ Chỉ có ở môi trường Development. Mật khẩu chung: **`Password@123`**
 
 | Vai trò | Email |
 |---|---|
-| Admin | `admin@datsan247.vn` |
 | Chủ sân | `owner@datsan247.vn` |
+| Quản lý sân | `quanly@datsan247.vn` (được giao sẵn tất cả cụm sân) |
 | Khách hàng | `customer@gmail.com` |
+
+Database cũ (có `admin@datsan247.vn`) được tự chuyển khi chạy: tài khoản admin cũ thành Quản lý sân mẫu `quanly@datsan247.vn`, chủ sân cũ thành Chủ sân mới.
 
 ## Các phần giả lập
 
 - **Ví ngân hàng ảo:** mỗi tài khoản có một số tài khoản 12 số. Nạp tiền là giả lập (10.000đ đến 50.000.000đ mỗi lần), không kết nối ngân hàng thật.
 - **OTP thanh toán:** mã OTP hiện ngay trên màn hình thanh toán và in ra cửa sổ console thay cho SMS. Mã có hiệu lực 2 phút, sai 5 lần phải lấy mã mới.
-- **Email:** khi chưa cấu hình SMTP, email chỉ được lưu lại; Admin xem tại *Quản trị → Hộp thư hệ thống*. Ở Development, link đặt lại mật khẩu hiện thẳng trên màn hình.
+- **Email:** mọi email (kể cả gửi lỗi) đều được ghi vào bảng `EmailMessages` trong database; không có trang xem trên web. Khi chưa cấu hình SMTP thì email chỉ được ghi lại, và ở Development link đặt lại mật khẩu hiện thẳng trên màn hình.
 
 ## Cấu hình tùy chọn
 
-- **Gửi email thật:** điền mục `Smtp` trong `DACN/appsettings.json` (ví dụ Gmail: `smtp.gmail.com`, cổng 587, dùng *Mật khẩu ứng dụng*). Ô `From` để trống thì email được gửi bằng địa chỉ ở ô `User`. Không nên đưa mật khẩu lên GitHub: có thể khai báo bằng *Manage User Secrets* trong Visual Studio hoặc biến môi trường `Smtp__Password`.
-- **Telegram cho chủ sân:** cấu hình Bot Token và Chat ID trong *Kênh chủ sân → Thông báo*.
-- **Chạy thật (Production):** không tạo tài khoản mẫu. Cần khai báo tài khoản Admin đầu tiên bằng `Seed:AdminEmail` và `Seed:AdminPassword` (trong `appsettings.Production.json` hoặc biến môi trường `Seed__AdminEmail`, `Seed__AdminPassword`).
+- **Gửi email thật cho khách hàng** (đặt lại mật khẩu, vé điện tử sau khi thanh toán, xác nhận / từ chối chuyển khoản, hủy đơn, hoàn tiền, nhắc lịch, đổi sân con): điền mục `Smtp` trong file `DACN/smtp.local.json` (ví dụ Gmail: `smtp.gmail.com`, cổng 587, `EnableSsl: true`, dùng *Mật khẩu ứng dụng*). File này nằm trong `.gitignore` và được nạp sau `appsettings.json`; sửa xong có hiệu lực ngay, không cần khởi động lại. Ô `From` để trống thì email được gửi bằng địa chỉ ở ô `User`. Khi chạy trên máy chủ thật có thể dùng biến môi trường `Smtp__Host`, `Smtp__User`, `Smtp__Password`...
+- **Chạy thật (Production):** không tạo tài khoản mẫu. Cần khai báo tài khoản Chủ sân đầu tiên bằng `Seed:OwnerEmail` và `Seed:OwnerPassword` (trong `appsettings.Production.json` hoặc biến môi trường `Seed__OwnerEmail`, `Seed__OwnerPassword`; tên cũ `Seed:AdminEmail` / `Seed:AdminPassword` vẫn dùng được).
 - Ngày giờ đặt sân tính theo đồng hồ của máy chủ, nên máy chủ cần đặt múi giờ Việt Nam (UTC+7).
 
 ## Kiểm thử
@@ -83,8 +87,8 @@ Chỉ có ở môi trường Development. Mật khẩu chung: **`Password@123`**
 
 ```
 DACN/                     Ứng dụng web
-  Areas/Admin/            Trang quản trị
-  Areas/Owner/            Kênh chủ sân
+  Areas/Admin/            Trang Hệ thống (chỉ Chủ sân)
+  Areas/Owner/            Kênh vận hành sân (Chủ sân + Quản lý sân)
   Controllers/            Trang khách hàng, ghép đội, ví, API trợ lý chat
   Data/                   DbContext và dữ liệu mẫu (seed)
   Migrations/             EF Core Migrations

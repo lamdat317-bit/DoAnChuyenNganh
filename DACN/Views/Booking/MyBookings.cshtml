@@ -82,6 +82,14 @@
                                 <div class="d-flex flex-wrap gap-1">
                                     @{ var (tone, icon, text) = DACN.Services.BookingRules.StatusBadge(booking); }
                                     <span class="badge-soft @tone"><i class="bi @icon"></i> @text</span>
+                                    @if (!string.IsNullOrEmpty(booking.GroupCode))
+                                    {
+                                        <span class="badge-soft info" title="Đặt nhiều sân cùng lúc: thanh toán chung 1 lần"><i class="bi bi-grid-3x3-gap"></i> Nhóm @booking.GroupCode</span>
+                                    }
+                                    @if (!string.IsNullOrEmpty(booking.TransferNote))
+                                    {
+                                        <span class="badge-soft info" title="@booking.TransferNote"><i class="bi bi-arrow-left-right"></i> Đã chuyển sân</span>
+                                    }
                                     @if (reviewed.Contains(booking.Id))
                                     {
                                         <span class="badge-soft violet"><i class="bi bi-star-fill"></i> Đã đánh giá</span>

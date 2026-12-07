@@ -124,6 +124,19 @@ namespace DACN.Models
         /// </summary>
         public bool IsCounterBooking { get; set; }
 
+        /// <summary>
+        /// Mã nhóm khi khách đặt nhiều sân con trong cùng 1 lần (vd "G7K2P9QX").
+        /// Các đơn cùng nhóm được giữ chỗ và thanh toán chung 1 lần; mỗi đơn vẫn có vé / mã check-in riêng.
+        /// </summary>
+        [StringLength(20)]
+        [Display(Name = "Mã nhóm đơn")]
+        public string? GroupCode { get; set; }
+
+        /// <summary>Ghi chú khi chủ sân chuyển đơn sang sân con khác (vd "Chuyển từ Sân 5A sang Sân 5B").</summary>
+        [StringLength(300)]
+        [Display(Name = "Ghi chú chuyển sân")]
+        public string? TransferNote { get; set; }
+
         /// <summary>Đã gửi thông báo nhắc lịch trước giờ chơi (tránh nhắc lặp).</summary>
         public DateTime? ReminderSentAt { get; set; }
 

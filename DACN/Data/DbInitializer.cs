@@ -15,7 +15,7 @@ namespace DACN.Data
         /// </summary>
         public static async Task RenameLegacyDemoAccountsAsync(UserManager<ApplicationUser> userManager)
         {
-            foreach (var prefix in new[] { "owner", "admin" })
+            foreach (var prefix in new[] { "owner", "admin" }) // admin@ cũ sau đó được chuyển thành Quản lý sân mẫu (EnsureDemoManagerAsync)
             {
                 var oldEmail = $"{prefix}@sanbong.vn";
                 var newEmail = $"{prefix}@datsan247.vn";
@@ -164,23 +164,7 @@ namespace DACN.Data
                     }
                 }
 
-                var existingAdmin = await userManager.FindByEmailAsync("admin@datsan247.vn");
-                if (existingAdmin == null)
-                {
-                    var adminUser = new ApplicationUser
-                    {
-                        Id = "demo-admin-id",
-                        UserName = "admin@datsan247.vn",
-                        Email = "admin@datsan247.vn",
-                        FullName = "Quản Trị Viên Hệ Thống",
-                        PhoneNumber = "0999888777",
-                        Role = UserRole.Admin,
-                        CreatedAt = DateTime.UtcNow,
-                        EmailConfirmed = true
-                    };
-                    await userManager.CreateAsync(adminUser, "Password@123");
-                }
-
+                await EnsureDemoManagerAsync(context, userManager);
                 return;
             }
 
@@ -192,7 +176,7 @@ namespace DACN.Data
                 Email = "owner@datsan247.vn",
                 FullName = "Nguyễn Văn Chủ Sân",
                 PhoneNumber = "0901234567",
-                Role = UserRole.FacilityOwner,
+                Role = UserRole.Owner,
                 CreatedAt = DateTime.UtcNow,
                 EmailConfirmed = true
             };
@@ -209,21 +193,8 @@ namespace DACN.Data
                 EmailConfirmed = true
             };
 
-            var admin = new ApplicationUser
-            {
-                Id = "demo-admin-id",
-                UserName = "admin@datsan247.vn",
-                Email = "admin@datsan247.vn",
-                FullName = "Quản Trị Viên Hệ Thống",
-                PhoneNumber = "0999888777",
-                Role = UserRole.Admin,
-                CreatedAt = DateTime.UtcNow,
-                EmailConfirmed = true
-            };
-
             await userManager.CreateAsync(owner, "Password@123");
             await userManager.CreateAsync(customer, "Password@123");
-            await userManager.CreateAsync(admin, "Password@123");
 
             // 2. Tạo SportTypes mẫu
             var football = new SportType { Name = "Bóng đá mini", IconCss = "bi bi-dribbble" };
@@ -317,6 +288,58 @@ namespace DACN.Data
 
             // 7. Tạo bài đăng Teamwork / Tìm kèo / Ghép đội mẫu
             await SeedMatchPostsAsync(context, customer, owner, football, pickleball, badminton, f1, f2, sampleBooking);
+
+            // 8. Tài khoản Quản lý sân mẫu, được giao 2 cụm sân đầu tiên
+            await EnsureDemoManagerAsync(context, userManager);
+        }
+
+        public const string DemoManagerEmail = "quanly@datsan247.vn";
+        private const string LegacyAdminEmail = "admin@datsan247.vn";
+
+        /// <summary>
+        /// Tài khoản Quản lý sân mẫu (Development). Hệ thống không còn vai trò Admin:
+        /// tài khoản admin@datsan247.vn cũ (nếu có) được chuyển thành Quản lý sân mẫu, giữ nguyên Id / mật khẩu / ví.
+        /// Lúc vừa tạo / chuyển đổi thì giao sẵn toàn bộ cụm sân để demo (sau đó Chủ sân tự giao / bỏ giao, seeder không động vào nữa).
+        /// </summary>
+        public static async Task EnsureDemoManagerAsync(ApplicationDbContext context, UserManager<ApplicationUser> userManager)
+        {
+            if (await userManager.FindByEmailAsync(DemoManagerEmail) != null) return; // đã có: Chủ sân tự quản lý tiếp
+
+            ApplicationUser manager;
+            var legacyAdmin = await userManager.FindByEmailAsync(LegacyAdminEmail);
+            if (legacyAdmin != null)
+            {
+                legacyAdmin.Email = DemoManagerEmail;
+                legacyAdmin.UserName = DemoManagerEmail;
+                legacyAdmin.FullName = "Lê Văn Quản Lý";
+                legacyAdmin.Role = UserRole.FacilityManager;
+                await userManager.UpdateAsync(legacyAdmin);
+                await userManager.UpdateSecurityStampAsync(legacyAdmin);
+                manager = legacyAdmin;
+            }
+            else
+            {
+                manager = new ApplicationUser
+                {
+                    Id = "demo-manager-id",
+                    UserName = DemoManagerEmail,
+                    Email = DemoManagerEmail,
+                    FullName = "Lê Văn Quản Lý",
+                    PhoneNumber = "0999888777",
+                    Role = UserRole.FacilityManager,
+                    CreatedAt = DateTime.UtcNow,
+                    EmailConfirmed = true
+                };
+                var created = await userManager.CreateAsync(manager, "Password@123");
+                if (!created.Succeeded) return;
+            }
+
+            var facilityIds = context.Facilities.OrderBy(f => f.Id).Select(f => f.Id).ToList();
+            foreach (var id in facilityIds)
+            {
+                context.FacilityStaffs.Add(new FacilityStaff { FacilityId = id, UserId = manager.Id, AssignedAt = DateTime.UtcNow });
+            }
+            if (facilityIds.Count > 0) await context.SaveChangesAsync();
         }
 
         public static async Task SeedMatchPostsAsync(

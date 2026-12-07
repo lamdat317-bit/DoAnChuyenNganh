@@ -192,6 +192,34 @@ namespace DACN.Services
             return Math.Round(total, 0, MidpointRounding.AwayFromZero);
         }
 
+        // ================== BẢO TRÌ SÂN & ĐẶT NHIỀU SÂN ==================
+
+        /// <summary>Mốc thời gian (giờ địa phương) của 1 giờ trong ngày đặt sân. Cộng TimeSpan để mốc 24:00 thành 00:00 hôm sau.</summary>
+        public static DateTime At(DateOnly date, TimeSpan time) => date.ToDateTime(TimeOnly.MinValue) + time;
+
+        /// <summary>Khoảng [start, end) của ngày <paramref name="date"/> có trùng lịch bảo trì không.</summary>
+        public static bool OverlapsMaintenance(CourtMaintenance m, DateOnly date, TimeSpan start, TimeSpan end)
+            => m.StartAt < At(date, end) && m.EndAt > At(date, start);
+
+        /// <summary>Lịch bảo trì đầu tiên trùng khoảng giờ (null nếu không trùng).</summary>
+        public static CourtMaintenance? FindMaintenance(IEnumerable<CourtMaintenance> maintenances, DateOnly date, TimeSpan start, TimeSpan end)
+            => maintenances.FirstOrDefault(m => OverlapsMaintenance(m, date, start, end));
+
+        /// <summary>
+        /// Số "lượt giữ chỗ" đang mở của 1 khách: các đơn cùng mã nhóm (đặt nhiều sân 1 lần) chỉ tính là 1 lượt.
+        /// </summary>
+        public static int CountHoldGroups(IEnumerable<(int Id, string? GroupCode)> holds)
+            => holds.Select(h => string.IsNullOrEmpty(h.GroupCode) ? "#" + h.Id : h.GroupCode).Distinct().Count();
+
+        /// <summary>Mã nhóm cho các đơn đặt cùng lúc nhiều sân con, vd "G7K2P9QX".</summary>
+        public static string NewGroupCode() => "G" + TicketCode.New()[..7];
+
+        /// <summary>Chuỗi mô tả khoảng bảo trì, vd "07/12 08:00 – 07/12 12:00".</summary>
+        public static string MaintenanceText(CourtMaintenance m)
+            => m.StartAt.Date == m.EndAt.Date || (m.EndAt == m.StartAt.Date.AddDays(1))
+                ? $"{m.StartAt:dd/MM} {m.StartAt:HH\\:mm} – {(m.EndAt == m.StartAt.Date.AddDays(1) ? "24:00" : m.EndAt.ToString("HH\\:mm"))}"
+                : $"{m.StartAt:dd/MM HH\\:mm} – {m.EndAt:dd/MM HH\\:mm}";
+
         // ================== GIỜ HOẠT ĐỘNG (hỗ trợ mở qua nửa đêm) ==================
 
         /// <summary>Mốc 24:00 — kết thúc ngày.</summary>

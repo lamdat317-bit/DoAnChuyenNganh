@@ -296,13 +296,19 @@ namespace DACN.Services.Assistant
                 .Where(b => ids.Contains(b.CourtId) && b.BookingDate == date)
                 .Select(b => new { b.CourtId, b.StartTime, b.EndTime })
                 .ToListAsync();
+            var dayStart = date.ToDateTime(TimeOnly.MinValue);
+            var dayEnd = dayStart.AddDays(1);
+            var maintenances = await _db.CourtMaintenances.AsNoTracking()
+                .Where(m => ids.Contains(m.CourtId) && m.StartAt < dayEnd && m.EndAt > dayStart)
+                .ToListAsync();
             var nowTime = LocalNow.TimeOfDay;
 
             var result = new List<FreeBlock>();
             foreach (var (start, end) in BookingRules.HourBlocks(f))
             {
                 if (date < Today || (date == Today && end <= nowTime)) continue;
-                var free = courts.Where(c => !booked.Any(b => b.CourtId == c.Id && b.StartTime < end && b.EndTime > start)).ToList();
+                var free = courts.Where(c => !booked.Any(b => b.CourtId == c.Id && b.StartTime < end && b.EndTime > start)
+                                             && BookingRules.FindMaintenance(maintenances.Where(m => m.CourtId == c.Id), date, start, end) == null).ToList();
                 var peak = courts.SelectMany(c => c.TimeSlots).Any(s => s.IsPeakHour && s.StartTime < end && s.EndTime > start);
                 decimal price = free.Count > 0 ? free.Min(c => BookingRules.CalculatePrice(c.TimeSlots, start, end)) : 0;
                 result.Add(new FreeBlock(start, end, free.Count, courts.Count, price, free.FirstOrDefault()?.Id ?? 0, peak));
@@ -829,11 +835,11 @@ namespace DACN.Services.Assistant
         private static ChatResponse Owner() => new()
         {
             Reply = "🏢 **Dành cho chủ sân:**\n" +
-                    "• Đăng cụm sân (ảnh, địa chỉ tự lên Google Maps, giờ mở cửa, giá thường & giờ vàng), Admin duyệt rồi hiển thị.\n" +
+                    "• Đăng cụm sân (ảnh, địa chỉ tự lên Google Maps, giờ mở cửa, giá thường & giờ vàng), hiển thị ngay cho khách.\n" +
                     "• Bảng lịch đặt theo thời gian thực, đặt hộ tại quầy, check-in bằng mã QR.\n" +
                     "• Tiền khách thanh toán về thẳng **ví chủ sân**; hủy đơn thì hệ thống tự hoàn cho khách.\n" +
-                    "• Thống kê doanh thu, đánh giá, thông báo qua Telegram / email.\n\n" +
-                    "Để trở thành chủ sân, liên hệ Admin qua hotline **1900 6868** hoặc email **hotro@datsan247.vn**.",
+                    "• Thống kê doanh thu, đánh giá, thông báo tức thì trên chuông 🔔; khách nhận email xác nhận.\n\n" +
+                    "Để trở thành chủ sân, liên hệ DatSan247 qua hotline **1900 6868** hoặc email **hotro@datsan247.vn**.",
             ActionUrl = "/Owner/Facility/Index", ActionText = "Vào kênh chủ sân",
             QuickSuggestions = new List<string> { "Liên hệ hỗ trợ", "Cách đặt sân" }
         };

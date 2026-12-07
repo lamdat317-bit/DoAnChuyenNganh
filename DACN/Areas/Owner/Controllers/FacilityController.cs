@@ -16,25 +16,33 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DACN.Areas.Owner.Controllers
 {
+    /// <summary>
+    /// Khu vận hành sân. Quản lý sân chỉ thấy các cụm sân được giao; Chủ sân thấy tất cả.
+    /// Các chức năng chỉ Chủ sân được dùng được đánh dấu [Authorize(Roles = AppRoles.Owner)]:
+    /// tạo / sửa / xóa cụm sân, thống kê doanh thu, xuất Excel, hoàn tiền, cấu hình thông báo, giao quản lý.
+    /// </summary>
     [Area("Owner")]
-    [Authorize(Roles = AppRoles.OwnerOrAdmin)]
+    [Authorize(Roles = AppRoles.Staff)]
     public class FacilityController : Controller
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly IBookingService _bookingService;
         private readonly IFacilityService _facilityService;
         private readonly INotificationService _notifications;
+        private readonly ICourtOperationsService _courtOps;
 
         public FacilityController(
             IUnitOfWork unitOfWork,
             IBookingService bookingService,
             IFacilityService facilityService,
-            INotificationService notifications)
+            INotificationService notifications,
+            ICourtOperationsService courtOps)
         {
             _unitOfWork = unitOfWork;
             _bookingService = bookingService;
             _facilityService = facilityService;
             _notifications = notifications;
+            _courtOps = courtOps;
         }
 
         private string GetCurrentUserId()
@@ -42,15 +50,17 @@ namespace DACN.Areas.Owner.Controllers
             return User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
         }
 
-        private bool IsAdmin => User.IsInRole(AppRoles.Admin);
+        private bool IsOwner => User.IsInRole(AppRoles.Owner);
 
-        /// <summary>Các cụm sân mà người dùng hiện tại được phép quản lý (Admin: tất cả, Chủ sân: của mình).</summary>
+        private string CurrentUserName() => User.FindFirstValue("FullName") is { Length: > 0 } n ? n : (User.Identity?.Name ?? "Quản lý sân");
+
+        /// <summary>Quay về trang gửi yêu cầu (vd trang Duyệt cụm sân của Hệ thống), mặc định trang Cụm sân.</summary>
+        private IActionResult BackTo(string? returnUrl)
+            => !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl) : RedirectToAction(nameof(Index));
+
+        /// <summary>Các cụm sân mà người dùng hiện tại được phép vận hành (Chủ sân: tất cả, Quản lý sân: cụm được giao).</summary>
         private IQueryable<Facility> ManagedFacilities()
-        {
-            var userId = GetCurrentUserId();
-            var isAdmin = IsAdmin;
-            return _unitOfWork.Facilities.Query().Where(f => isAdmin || f.OwnerId == userId);
-        }
+            => _unitOfWork.Facilities.Query().OperableBy(GetCurrentUserId(), IsOwner ? UserRole.Owner : UserRole.FacilityManager);
 
         private Task<bool> CanManageFacilityAsync(int facilityId)
             => ManagedFacilities().AnyAsync(f => f.Id == facilityId);
@@ -84,10 +94,22 @@ namespace DACN.Areas.Owner.Controllers
                 .Include(f => f.Courts)
                     .ThenInclude(c => c.TimeSlots)
                 .Include(f => f.Services)
+                // Cụm sân đang chờ duyệt (thêm mới / xóa) lên đầu để không bị bỏ sót
+                .OrderByDescending(f => f.DeletionRequestedAt != null)
+                .ThenByDescending(f => f.ApprovalStatus == FacilityApprovalStatus.Pending)
+                .ThenBy(f => f.Id)
                 .ToListAsync();
 
             var facilityIds = facilities.Select(f => f.Id).ToList();
             var courtIds = facilities.SelectMany(f => f.Courts).Select(c => c.Id).ToList();
+
+            // Tên người gửi yêu cầu xóa cụm sân
+            var requesterIds = facilities.Where(f => f.DeletionRequestedById != null).Select(f => f.DeletionRequestedById!).Distinct().ToList();
+            ViewBag.RequesterNames = requesterIds.Count == 0
+                ? new Dictionary<string, string>()
+                : await _unitOfWork.Context.Users.AsNoTracking()
+                    .Where(u => requesterIds.Contains(u.Id))
+                    .ToDictionaryAsync(u => u.Id, u => u.FullName);
 
             var today = DateOnly.FromDateTime(DateTime.Today);
             var todayBookings = await _unitOfWork.Bookings.Query()
@@ -97,9 +119,96 @@ namespace DACN.Areas.Owner.Controllers
             ViewBag.TotalFacilities = facilities.Count;
             ViewBag.TotalCourts = courtIds.Count;
             ViewBag.TodayBookingsCount = todayBookings.Count(b => b.Status != BookingStatus.Cancelled);
-            ViewBag.TodayRevenue = todayBookings.Sum(BookingRules.RevenueOf);
+            if (IsOwner) // doanh thu chỉ Chủ sân được xem
+                ViewBag.TodayRevenue = todayBookings.Sum(BookingRules.RevenueOf);
+
+            // Lịch bảo trì đang diễn ra / sắp tới của từng sân con (hiện nhãn trên thẻ sân)
+            var now = DateTime.Now;
+            ViewBag.MaintenanceByCourt = (await _unitOfWork.Context.CourtMaintenances.AsNoTracking()
+                    .Where(m => courtIds.Contains(m.CourtId) && m.EndAt > now)
+                    .OrderBy(m => m.StartAt)
+                    .ToListAsync())
+                .GroupBy(m => m.CourtId)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            // Quản lý sân phụ trách từng cụm sân (Chủ sân xem và giao / bỏ giao)
+            var db = _unitOfWork.Context;
+            ViewBag.StaffByFacility = (await db.FacilityStaffs.AsNoTracking()
+                    .Where(s => facilityIds.Contains(s.FacilityId))
+                    .Select(s => new StaffItem(s.FacilityId, s.UserId, s.User!.FullName, s.User.Email ?? ""))
+                    .ToListAsync())
+                .GroupBy(s => s.FacilityId)
+                .ToDictionary(g => g.Key, g => g.OrderBy(s => s.FullName).ToList());
+            if (IsOwner)
+            {
+                var now2 = DateTimeOffset.UtcNow;
+                ViewBag.ManagerAccounts = await db.Users.AsNoTracking()
+                    .Where(u => u.Role == UserRole.FacilityManager && (u.LockoutEnd == null || u.LockoutEnd < now2))
+                    .OrderBy(u => u.FullName)
+                    .Select(u => new StaffItem(0, u.Id, u.FullName, u.Email ?? ""))
+                    .ToListAsync();
+            }
 
             return View(facilities);
+        }
+
+        public record StaffItem(int FacilityId, string UserId, string FullName, string Email);
+
+        // 1b. Chủ sân giao / bỏ giao Quản lý sân phụ trách cụm sân
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Authorize(Roles = AppRoles.Owner)]
+        public async Task<IActionResult> AssignManager(int facilityId, string userId)
+        {
+            var db = _unitOfWork.Context;
+            var facility = await db.Facilities.AsNoTracking().Where(f => f.Id == facilityId).Select(f => new { f.Id, f.Name }).FirstOrDefaultAsync();
+            var manager = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.Id, u.FullName, u.Role }).FirstOrDefaultAsync();
+            if (facility == null || manager == null || manager.Role != UserRole.FacilityManager)
+            {
+                TempData["ErrorMessage"] = "Cụm sân hoặc tài khoản Quản lý sân không hợp lệ.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            if (await db.FacilityStaffs.AnyAsync(s => s.FacilityId == facilityId && s.UserId == userId))
+            {
+                TempData["ErrorMessage"] = $"{manager.FullName} đã phụ trách {facility.Name}.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            db.FacilityStaffs.Add(new FacilityStaff { FacilityId = facilityId, UserId = userId, AssignedAt = DateTime.UtcNow });
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                // Bấm 2 lần cùng lúc: khóa chính (FacilityId, UserId) chặn bản ghi trùng
+                db.ChangeTracker.Clear();
+                TempData["ErrorMessage"] = $"{manager.FullName} đã phụ trách {facility.Name}.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            await _notifications.NotifyUserAsync(userId, $"Bạn được giao quản lý {facility.Name}",
+                "Chủ sân vừa giao cho bạn phụ trách cụm sân này: bảng lịch, đơn đặt sân, soát vé, bảo trì và bảng giá.",
+                "/Owner/Facility/Index", "bi-person-badge", "blue");
+            TempData["SuccessMessage"] = $"Đã giao {manager.FullName} quản lý {facility.Name}.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Authorize(Roles = AppRoles.Owner)]
+        public async Task<IActionResult> UnassignManager(int facilityId, string userId)
+        {
+            var db = _unitOfWork.Context;
+            var removed = await db.FacilityStaffs.Where(s => s.FacilityId == facilityId && s.UserId == userId).ExecuteDeleteAsync();
+            if (removed > 0)
+            {
+                var name = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync();
+                var facilityName = await db.Facilities.Where(f => f.Id == facilityId).Select(f => f.Name).FirstOrDefaultAsync();
+                TempData["SuccessMessage"] = $"Đã thôi giao {name} quản lý {facilityName}.";
+            }
+            return RedirectToAction(nameof(Index));
         }
 
         // 2. Timeline Schedule Board - Ma trận lịch đặt sân theo thời gian thực của toàn bộ sân con
@@ -435,17 +544,20 @@ namespace DACN.Areas.Owner.Controllers
                 var kw = q.Trim();
                 int.TryParse(kw.Replace("#", "").Replace("BK-", "", StringComparison.OrdinalIgnoreCase), out var idKw);
                 var codeKw = TicketCode.Normalize(kw) ?? "";
+                var groupKw = kw.ToUpperInvariant();
                 query = query.Where(b => b.Id == idKw
                     || (b.CustomerName != null && b.CustomerName.Contains(kw))
                     || (b.CustomerPhone != null && b.CustomerPhone.Contains(kw))
-                    || (codeKw != "" && b.CheckInCode == codeKw));
+                    || (codeKw != "" && b.CheckInCode == codeKw)
+                    || (b.GroupCode != null && b.GroupCode == groupKw));
             }
 
             return query;
         }
 
-        // 6b. Xuất danh sách đơn đặt sân (theo bộ lọc hiện tại) ra file CSV mở được bằng Excel
+        // 6b. Xuất danh sách đơn đặt sân (theo bộ lọc hiện tại) ra file CSV mở được bằng Excel — chỉ Chủ sân
         [HttpGet]
+        [Authorize(Roles = AppRoles.Owner)]
         public async Task<IActionResult> ExportBookings(int? facilityId, string? status, string? date, string? q)
         {
             var facilityIds = await ManagedFacilities().Select(f => f.Id).ToListAsync();
@@ -549,7 +661,7 @@ namespace DACN.Areas.Owner.Controllers
         // 7b. Đặt sân nhanh tại quầy (Dành cho khách vãng lai hoặc đặt trực tiếp qua điện thoại)
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> QuickBookCourt(int facilityId, int courtId, string date, string? startTime, string? endTime, string? customerName, string? customerPhone, decimal? totalAmount, bool isPaid)
+        public async Task<IActionResult> QuickBookCourt(int facilityId, int courtId, string date, string? startTime, string? endTime, string? customerName, string? customerPhone, decimal? totalAmount, bool isPaid, List<int>? courtIds = null)
         {
             if (!DateOnly.TryParse(date, out var bookingDate))
             {
@@ -564,8 +676,17 @@ namespace DACN.Areas.Owner.Controllers
 
             if (!await CanManageFacilityAsync(facilityId)) return DenyAccess();
 
-            var court = await _unitOfWork.Courts.GetByIdAsync(courtId);
-            if (court == null || court.FacilityId != facilityId)
+            // Đặt nhiều sân con cùng khung giờ: danh sách courtIds (ô tích chọn); không có thì dùng courtId như cũ
+            var selectedIds = (courtIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
+            if (selectedIds.Count == 0 && courtId > 0) selectedIds.Add(courtId);
+            if (selectedIds.Count == 0)
+            {
+                TempData["ErrorMessage"] = "Vui lòng chọn ít nhất một sân.";
+                return RedirectToAction(nameof(ScheduleBoard), new { facilityId, date });
+            }
+
+            var courts = await _unitOfWork.Courts.Query().Where(c => selectedIds.Contains(c.Id)).ToListAsync();
+            if (courts.Count != selectedIds.Count || courts.Any(c => c.FacilityId != facilityId))
             {
                 TempData["ErrorMessage"] = "Sân con không hợp lệ.";
                 return RedirectToAction(nameof(ScheduleBoard), new { facilityId, date });
@@ -573,20 +694,22 @@ namespace DACN.Areas.Owner.Controllers
 
             // Đơn tại quầy được ghi dưới tài khoản người đang thao tác (chủ sân / admin)
             // Dùng chung luồng tạo đơn với khách online: kiểm tra giờ hợp lệ, giờ mở cửa,
-            // sân đang hoạt động và chống trùng lịch trong Serializable Transaction.
-            // Để trống / 0 ở ô tổng tiền => hệ thống tự tính theo bảng giá khung giờ.
-            var dto = new BookingDto
+            // sân đang hoạt động, lịch bảo trì và chống trùng lịch trong Serializable Transaction.
+            // Để trống / 0 ở ô giá riêng => hệ thống tự tính theo bảng giá khung giờ của từng sân.
+            var items = selectedIds.Select(id => new BookingDto
             {
-                CourtId = courtId,
+                CourtId = id,
                 CustomerId = GetCurrentUserId(),
                 CustomerName = string.IsNullOrWhiteSpace(customerName) ? "Khách vãng lai" : customerName.Trim(),
                 CustomerPhone = customerPhone?.Trim(),
                 BookingDate = bookingDate,
                 StartTime = start,
                 EndTime = end
-            };
+            }).ToList();
 
-            var result = await _bookingService.CreateCounterBookingAsync(dto, totalAmount, isPaid);
+            var result = items.Count == 1
+                ? await _bookingService.CreateCounterBookingAsync(items[0], totalAmount, isPaid)
+                : await _bookingService.CreateCounterGroupBookingAsync(items, totalAmount, isPaid);
 
             if (!result.IsSuccess)
             {
@@ -594,8 +717,150 @@ namespace DACN.Areas.Owner.Controllers
                 return RedirectToAction(nameof(ScheduleBoard), new { facilityId, date });
             }
 
-            TempData["SuccessMessage"] = $"Đặt sân nhanh thành công tại {court.Name} ({BookingRules.Hm(start)} - {BookingRules.Hm(end)}), tổng tiền {result.Booking!.TotalAmount:N0} đ! Đơn #BK-{result.BookingId}";
+            var names = string.Join(", ", result.Bookings.Select(b => courts.First(c => c.Id == b.CourtId).Name));
+            TempData["SuccessMessage"] = $"Đặt sân nhanh thành công tại {names} ({BookingRules.Hm(start)} - {BookingRules.Hm(end)}), tổng tiền {result.Bookings.Sum(b => b.TotalAmount):N0} đ! "
+                + string.Join(", ", result.Bookings.Select(b => $"#BK-{b.Id}"));
             return RedirectToAction(nameof(ScheduleBoard), new { facilityId, date });
+        }
+
+        // 7c. Chuyển đơn sang sân con khác trong cùng cụm (giữ nguyên ngày giờ, tiền, mã vé)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> TransferBooking(int bookingId, int targetCourtId, string? reason, string? returnAction = null, int? facilityId = null, string? date = null)
+        {
+            var booking = await _unitOfWork.Bookings.Query().AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId);
+            if (booking == null || !await CanManageCourtAsync(booking.CourtId) || !await CanManageCourtAsync(targetCourtId)) return DenyAccess();
+
+            var result = await _courtOps.TransferBookingAsync(bookingId, targetCourtId, reason);
+            TempData[result.IsSuccess ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+
+            if (returnAction == "ScheduleBoard" && facilityId.HasValue)
+            {
+                return RedirectToAction(nameof(ScheduleBoard), new { facilityId = facilityId.Value, date });
+            }
+            if (returnAction == "Maintenance" && facilityId.HasValue)
+            {
+                return RedirectToAction(nameof(Maintenance), new { facilityId = facilityId.Value });
+            }
+
+            var referer = Request.Headers.Referer.ToString();
+            if (!string.IsNullOrEmpty(referer) && Uri.TryCreate(referer, UriKind.Absolute, out var refUri)
+                && Url.IsLocalUrl(refUri.PathAndQuery) && refUri.Host == Request.Host.Host)
+            {
+                return LocalRedirect(refUri.PathAndQuery);
+            }
+            return RedirectToAction(nameof(Bookings));
+        }
+
+        /// <summary>Các sân con còn trống để chuyển đơn tới (gọi bằng AJAX từ danh sách đơn).</summary>
+        [HttpGet]
+        public async Task<IActionResult> TransferTargets(int bookingId)
+        {
+            var booking = await _unitOfWork.Bookings.Query().AsNoTracking()
+                .Include(b => b.Court)
+                .FirstOrDefaultAsync(b => b.Id == bookingId);
+            if (booking?.Court == null || !await CanManageCourtAsync(booking.CourtId)) return NotFound();
+
+            var free = await _courtOps.GetFreeCourtsAsync(booking.Court.FacilityId, booking.BookingDate, booking.StartTime, booking.EndTime, booking.CourtId);
+            return Json(free.Select(c => new { id = c.Id, name = c.Name }));
+        }
+
+        // ===== Bảo trì sân con =====
+
+        // Danh sách lịch bảo trì của cụm sân + form tạo lịch mới
+        [HttpGet]
+        public async Task<IActionResult> Maintenance(int facilityId, int? courtId)
+        {
+            if (facilityId <= 0)
+            {
+                facilityId = courtId.HasValue
+                    ? await ManagedFacilities().Where(f => f.Courts.Any(c => c.Id == courtId.Value)).Select(f => f.Id).FirstOrDefaultAsync()
+                    : await ManagedFacilities().OrderBy(f => f.Id).Select(f => f.Id).FirstOrDefaultAsync();
+                if (facilityId == 0)
+                {
+                    TempData["ErrorMessage"] = "Bạn chưa có cụm sân nào.";
+                    return RedirectToAction(nameof(Index));
+                }
+            }
+            else if (!await CanManageFacilityAsync(facilityId))
+            {
+                return DenyAccess();
+            }
+
+            var facility = await _unitOfWork.Facilities.Query()
+                .Include(f => f.Courts)
+                .FirstAsync(f => f.Id == facilityId);
+            var ids = facility.Courts.Select(c => c.Id).ToList();
+            var now = DateTime.Now;
+
+            var all = await _unitOfWork.Context.CourtMaintenances.AsNoTracking()
+                .Include(m => m.Court)
+                .Where(m => ids.Contains(m.CourtId))
+                .OrderBy(m => m.StartAt)
+                .ToListAsync();
+            var current = all.Where(m => m.EndAt > now).ToList();
+
+            // Đơn đang trùng lịch bảo trì (chưa được chuyển / hủy) để chủ sân xử lý ngay trên trang này
+            var conflicts = new List<(CourtMaintenance Maintenance, Booking Booking, List<Court> FreeCourts)>();
+            foreach (var m in current)
+            {
+                foreach (var b in await _courtOps.GetAffectedBookingsAsync(m.CourtId, m.StartAt, m.EndAt))
+                {
+                    var free = await _courtOps.GetFreeCourtsAsync(facilityId, b.BookingDate, b.StartTime, b.EndTime, b.CourtId);
+                    conflicts.Add((m, b, free));
+                }
+            }
+
+            ViewBag.Facility = facility;
+            ViewBag.AllFacilities = await ManagedFacilities().Select(f => new Facility { Id = f.Id, Name = f.Name }).ToListAsync();
+            ViewBag.SelectedCourtId = courtId;
+            ViewBag.Current = current;
+            ViewBag.Past = all.Where(m => m.EndAt <= now).OrderByDescending(m => m.StartAt).Take(10).ToList();
+            ViewBag.Conflicts = conflicts;
+            return View();
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AddMaintenance(int facilityId, int courtId, string? startDate, string? startTime, string? endDate, string? endTime, string? reason, bool autoTransfer = false)
+        {
+            if (!await CanManageCourtAsync(courtId)) return DenyAccess();
+
+            if (!DateOnly.TryParse(startDate, out var sd) || !DateOnly.TryParse(endDate, out var ed)
+                || !BookingRules.TryParseHm(startTime, out var st) || !BookingRules.TryParseHm(endTime, out var et))
+            {
+                TempData["ErrorMessage"] = "Ngày giờ bảo trì không hợp lệ.";
+                return RedirectToAction(nameof(Maintenance), new { facilityId, courtId });
+            }
+
+            var result = await _courtOps.AddMaintenanceAsync(courtId, BookingRules.At(sd, st), BookingRules.At(ed, et), reason, autoTransfer, GetCurrentUserId());
+            if (!result.Success)
+            {
+                TempData["ErrorMessage"] = result.Message;
+            }
+            else if (result.Unresolved.Count > 0)
+            {
+                TempData["WarningMessage"] = result.Message;
+            }
+            else
+            {
+                TempData["SuccessMessage"] = result.Message;
+            }
+            return RedirectToAction(nameof(Maintenance), new { facilityId });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteMaintenance(int maintenanceId, int facilityId)
+        {
+            var m = await _unitOfWork.Context.CourtMaintenances.AsNoTracking().FirstOrDefaultAsync(x => x.Id == maintenanceId);
+            if (m == null || !await CanManageCourtAsync(m.CourtId)) return DenyAccess();
+
+            await _courtOps.DeleteMaintenanceAsync(maintenanceId);
+            TempData["SuccessMessage"] = m.EndAt > DateTime.Now && m.StartAt <= DateTime.Now
+                ? "Đã kết thúc bảo trì, sân nhận đặt trở lại."
+                : "Đã xóa lịch bảo trì.";
+            return RedirectToAction(nameof(Maintenance), new { facilityId });
         }
 
         // ===== Soát vé tại sân: quét QR hoặc nhập mã vé =====
@@ -915,8 +1180,9 @@ namespace DACN.Areas.Owner.Controllers
             return RedirectToAction(nameof(ManageServices), new { facilityId });
         }
 
-        // 8b. Thống kê doanh thu (biểu đồ theo ngày / tháng / sân con / khung giờ)
+        // 8b. Thống kê doanh thu (biểu đồ theo ngày / tháng / sân con / khung giờ) — chỉ Chủ sân
         [HttpGet]
+        [Authorize(Roles = AppRoles.Owner)]
         public async Task<IActionResult> Statistics(int? facilityId, int range = 30)
         {
             if (range is not (7 or 30 or 90 or 365)) range = 30;
@@ -1057,6 +1323,7 @@ namespace DACN.Areas.Owner.Controllers
         }
 
         // 9. Thêm Cụm Sân Mới (Create Facility)
+        //    Chủ sân tạo: hiển thị cho khách ngay. Quản lý sân tạo: chờ Chủ sân duyệt (Hệ thống › Duyệt cụm sân).
         [HttpGet]
         public async Task<IActionResult> CreateFacility()
         {
@@ -1079,6 +1346,23 @@ namespace DACN.Areas.Owner.Controllers
         [RequestFormLimits(MultipartBodyLengthLimit = 80 * 1024 * 1024)]
         public async Task<IActionResult> CreateFacility(CreateFacilityViewModel model)
         {
+            var userId = GetCurrentUserId();
+            var byManager = !IsOwner;
+
+            // Tiền đặt sân chảy vào ví của Chủ sân sở hữu cụm sân => cụm sân do Quản lý thêm thuộc về Chủ sân
+            var ownerId = userId;
+            if (byManager)
+            {
+                var now = DateTimeOffset.UtcNow;
+                ownerId = await _unitOfWork.Context.Users
+                    .Where(u => u.Role == UserRole.Owner && (u.LockoutEnd == null || u.LockoutEnd < now))
+                    .OrderBy(u => u.CreatedAt)
+                    .Select(u => u.Id)
+                    .FirstOrDefaultAsync() ?? "";
+                if (ownerId == "")
+                    ModelState.AddModelError(string.Empty, "Hệ thống chưa có tài khoản Chủ sân để duyệt cụm sân. Hãy liên hệ Chủ sân.");
+            }
+
             // Khung giờ lên giá: bỏ qua dòng để trống, báo lỗi dòng nhập dở / sai
             var peakRanges = new List<(TimeSpan Start, TimeSpan End, decimal Price)>();
             var peakRows = (model.PeakSlots ?? new()).Where(p => !string.IsNullOrWhiteSpace(p.StartTime) || !string.IsNullOrWhiteSpace(p.EndTime) || p.Price.HasValue).ToList();
@@ -1106,11 +1390,9 @@ namespace DACN.Areas.Owner.Controllers
                 return View(model);
             }
 
-            var userId = GetCurrentUserId();
-
             var facility = new Facility
             {
-                OwnerId = userId,
+                OwnerId = ownerId,
                 Name = model.Name.Trim(),
                 SportTypeId = model.SportTypeId,
                 CityId = model.CityId,
@@ -1120,13 +1402,20 @@ namespace DACN.Areas.Owner.Controllers
                 ClosingTime = model.ClosingTime,
                 Description = model.Description?.Trim(),
                 // Không nhập tọa độ: Google Maps tìm theo địa chỉ (xem FacilityMap)
-                // Cụm sân của chủ sân phải chờ Admin duyệt; Admin tự tạo thì duyệt luôn
-                ApprovalStatus = IsAdmin ? FacilityApprovalStatus.Approved : FacilityApprovalStatus.Pending,
-                ApprovedAt = IsAdmin ? DateTime.UtcNow : null
+                // Chủ sân tạo: hiển thị ngay. Quản lý sân tạo: chờ Chủ sân duyệt mới hiển thị cho khách.
+                ApprovalStatus = byManager ? FacilityApprovalStatus.Pending : FacilityApprovalStatus.Approved,
+                ApprovedAt = byManager ? null : DateTime.UtcNow
             };
 
             await _unitOfWork.Facilities.AddAsync(facility);
             await _unitOfWork.CompleteAsync();
+
+            if (byManager)
+            {
+                // Người đề xuất tự phụ trách cụm sân này để thiết lập sân con, bảng giá trong lúc chờ duyệt
+                _unitOfWork.Context.FacilityStaffs.Add(new FacilityStaff { FacilityId = facility.Id, UserId = userId, AssignedAt = DateTime.UtcNow });
+                await _unitOfWork.CompleteAsync();
+            }
 
             // Tự động tạo 1 sân con ban đầu cho cụm sân
             var court = new Court
@@ -1182,16 +1471,16 @@ namespace DACN.Areas.Owner.Controllers
             if (outsideHours.Count > 0) warnings.Add($"Bỏ qua khung giờ lên giá nằm ngoài giờ hoạt động: {string.Join(", ", outsideHours)}.");
             if (warnings.Count > 0) TempData["ErrorMessage"] = string.Join(" ", warnings);
 
-            if (facility.ApprovalStatus == FacilityApprovalStatus.Pending)
+            if (byManager)
             {
-                await _notifications.NotifyAdminsAsync($"Cụm sân mới chờ duyệt: {facility.Name}",
-                    $"{User.FindFirstValue("FullName") ?? User.Identity?.Name} vừa đăng ký cụm sân tại {facility.Address}.",
+                await _notifications.NotifyOwnersAsync($"Cụm sân mới chờ duyệt: {facility.Name}",
+                    $"{CurrentUserName()} vừa thêm cụm sân \"{facility.Name}\" ({facility.Address}). Duyệt để khách thấy và đặt sân online.",
                     "/Admin/Facilities?status=pending", "bi-building-add", "blue");
-                TempData["SuccessMessage"] = $"Đã tạo cụm sân \"{facility.Name}\". Cụm sân sẽ hiển thị cho khách sau khi Admin duyệt.";
+                TempData["SuccessMessage"] = $"Đã gửi cụm sân \"{facility.Name}\" cho Chủ sân duyệt. Trong lúc chờ bạn vẫn thiết lập được sân con, bảng giá, dịch vụ; khách chỉ thấy sau khi được duyệt.";
             }
             else
             {
-                TempData["SuccessMessage"] = $"Tạo cụm sân \"{facility.Name}\" thành công kèm sân con và bảng giá ban đầu!";
+                TempData["SuccessMessage"] = $"Tạo cụm sân \"{facility.Name}\" thành công kèm sân con và bảng giá ban đầu! Bạn có thể giao Quản lý sân phụ trách ở trang Cụm sân.";
             }
             var extras = new List<string>();
             if (photosAdded > 0) extras.Add($"{photosAdded} ảnh");
@@ -1200,8 +1489,9 @@ namespace DACN.Areas.Owner.Controllers
             return RedirectToAction(nameof(Index));
         }
 
-        // 10. Chỉnh sửa thông tin Cụm Sân (Edit Facility)
+        // 10. Chỉnh sửa thông tin Cụm Sân (Edit Facility) — chỉ Chủ sân
         [HttpGet]
+        [Authorize(Roles = AppRoles.Owner)]
         public async Task<IActionResult> EditFacility(int id)
         {
             var facility = await _unitOfWork.Facilities.GetByIdAsync(id);
@@ -1209,11 +1499,6 @@ namespace DACN.Areas.Owner.Controllers
             {
                 TempData["ErrorMessage"] = "Cụm sân không tồn tại.";
                 return RedirectToAction(nameof(Index));
-            }
-
-            if (!IsAdmin && facility.OwnerId != GetCurrentUserId())
-            {
-                return DenyAccess();
             }
 
             var sportTypes = await _unitOfWork.SportTypes.GetAllAsync();
@@ -1242,6 +1527,7 @@ namespace DACN.Areas.Owner.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Authorize(Roles = AppRoles.Owner)]
         public async Task<IActionResult> EditFacility(EditFacilityViewModel model)
         {
             // Kiểm tra quyền TRƯỚC mọi truy vấn khác: không để lộ đơn đặt sân của cụm sân người khác qua thông báo lỗi
@@ -1300,14 +1586,6 @@ namespace DACN.Areas.Owner.Controllers
                 facility.Longitude = null;
             }
 
-            // Cụm sân bị từ chối: chỉnh sửa xong sẽ được gửi duyệt lại
-            bool resubmitted = facility.ApprovalStatus == FacilityApprovalStatus.Rejected && !IsAdmin;
-            if (resubmitted)
-            {
-                facility.ApprovalStatus = FacilityApprovalStatus.Pending;
-                facility.ApprovalNote = null;
-            }
-
             // Bảng giá các sân con tự khớp theo giờ hoạt động mới
             int trimmed = 0, added = 0;
             var courts = await _unitOfWork.Courts.Query().Include(c => c.TimeSlots).Where(c => c.FacilityId == facility.Id).ToListAsync();
@@ -1326,19 +1604,37 @@ namespace DACN.Areas.Owner.Controllers
 
             TempData["SuccessMessage"] = $"Cập nhật cụm sân \"{facility.Name}\" thành công!"
                 + (trimmed + added > 0 ? $" Bảng giá đã tự điều chỉnh theo giờ mới ({trimmed} khung được cắt bớt, {added} khung được thêm — kiểm tra lại giá trong mục Khung giờ & giá)." : "");
-            if (resubmitted)
-            {
-                await _notifications.NotifyAdminsAsync($"Cụm sân gửi duyệt lại: {facility.Name}",
-                    "Chủ sân đã chỉnh sửa cụm sân bị từ chối trước đó.", "/Admin/Facilities?status=pending", "bi-arrow-repeat", "blue");
-                TempData["SuccessMessage"] += " Cụm sân đã được gửi lại cho Admin duyệt.";
-            }
             return RedirectToAction(nameof(Index));
         }
 
+        /// <summary>Lý do cụm sân chưa xóa được (null = xóa được): còn lịch đặt sắp tới, hoặc đã có lịch sử đặt sân.</summary>
+        private async Task<string?> DeleteBlockerAsync(int facilityId)
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var holdThreshold = BookingRules.HoldThreshold(DateTime.UtcNow);
+            var facilityBookings = _unitOfWork.Bookings.Query()
+                .Where(b => b.Court != null && b.Court.FacilityId == facilityId);
+
+            var upcomingBookings = await facilityBookings
+                .Where(BookingRules.IsActive(holdThreshold))
+                .CountAsync(b => b.BookingDate >= today);
+            if (upcomingBookings > 0)
+                return $"Không thể xóa cụm sân này vì đang có {upcomingBookings} lịch đặt sân sắp diễn ra.";
+
+            // Đơn đặt sân (kể cả đơn cũ / đã hủy) tham chiếu tới sân con bằng khóa ngoại Restrict
+            // và là lịch sử doanh thu => không xóa được cụm sân, hướng dẫn tạm ngưng các sân con.
+            if (await facilityBookings.AnyAsync())
+                return "Cụm sân đã có lịch sử đặt sân nên không thể xóa (cần giữ lại hóa đơn, doanh thu). Hãy chuyển các sân con sang trạng thái Tạm ngưng.";
+
+            return null;
+        }
+
         // 11. Xóa Cụm Sân (Delete Facility)
+        //     Chủ sân: xóa ngay (cũng là "Đồng ý xóa" khi Quản lý sân đã gửi yêu cầu).
+        //     Quản lý sân: chỉ gửi yêu cầu xóa, cụm sân bị xóa khi Chủ sân đồng ý.
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> DeleteFacility(int id)
+        public async Task<IActionResult> DeleteFacility(int id, string? reason, string? returnUrl)
         {
             var facility = await ManagedFacilities()
                 .Include(f => f.Courts)
@@ -1349,34 +1645,74 @@ namespace DACN.Areas.Owner.Controllers
                 return DenyAccess();
             }
 
-            var today = DateOnly.FromDateTime(DateTime.Today);
-            var holdThreshold = BookingRules.HoldThreshold(DateTime.UtcNow);
-            var facilityBookings = _unitOfWork.Bookings.Query()
-                .Where(b => b.Court != null && b.Court.FacilityId == id);
-
-            var upcomingBookings = await facilityBookings
-                .Where(BookingRules.IsActive(holdThreshold))
-                .CountAsync(b => b.BookingDate >= today);
-
-            if (upcomingBookings > 0)
+            var blocker = await DeleteBlockerAsync(id);
+            if (blocker != null)
             {
-                TempData["ErrorMessage"] = $"Không thể xóa cụm sân này vì đang có {upcomingBookings} lịch đặt sân sắp diễn ra.";
-                return RedirectToAction(nameof(Index));
+                TempData["ErrorMessage"] = blocker;
+                return BackTo(returnUrl);
             }
 
-            // Đơn đặt sân (kể cả đơn cũ / đã hủy) tham chiếu tới sân con bằng khóa ngoại Restrict
-            // và là lịch sử doanh thu => không xóa được cụm sân, hướng dẫn chủ sân tạm ngưng các sân con.
-            if (await facilityBookings.AnyAsync())
+            if (!IsOwner)
             {
-                TempData["ErrorMessage"] = "Cụm sân đã có lịch sử đặt sân nên không thể xóa (cần giữ lại hóa đơn, doanh thu). Hãy chuyển các sân con sang trạng thái Tạm ngưng.";
-                return RedirectToAction(nameof(Index));
+                if (facility.DeletionRequestedAt != null)
+                {
+                    TempData["ErrorMessage"] = $"Cụm sân \"{facility.Name}\" đã có yêu cầu xóa, đang chờ Chủ sân duyệt.";
+                    return BackTo(returnUrl);
+                }
+
+                facility.DeletionRequestedAt = DateTime.UtcNow;
+                facility.DeletionRequestedById = GetCurrentUserId();
+                var note = reason?.Trim();
+                facility.DeletionRequestNote = string.IsNullOrEmpty(note) ? null : (note.Length > 500 ? note[..500] : note);
+                await _unitOfWork.CompleteAsync();
+
+                await _notifications.NotifyOwnersAsync($"Yêu cầu xóa cụm sân: {facility.Name}",
+                    $"{CurrentUserName()} đề nghị xóa cụm sân \"{facility.Name}\"." + (facility.DeletionRequestNote != null ? $" Lý do: {facility.DeletionRequestNote}" : ""),
+                    "/Admin/Facilities?status=deletion", "bi-trash", "red");
+                TempData["SuccessMessage"] = $"Đã gửi yêu cầu xóa cụm sân \"{facility.Name}\". Cụm sân chỉ bị xóa khi Chủ sân đồng ý.";
+                return BackTo(returnUrl);
             }
 
+            var requesterId = facility.DeletionRequestedById;
+            var name = facility.Name;
             _unitOfWork.Facilities.Remove(facility);
             await _unitOfWork.CompleteAsync();
 
-            TempData["SuccessMessage"] = $"Đã xóa cụm sân \"{facility.Name}\" thành công!";
-            return RedirectToAction(nameof(Index));
+            if (requesterId != null && requesterId != GetCurrentUserId())
+            {
+                await _notifications.NotifyUserAsync(requesterId, $"Chủ sân đã đồng ý xóa cụm sân {name}",
+                    "Cụm sân đã được xóa khỏi hệ thống theo yêu cầu của bạn.", "/Owner/Facility/Index", "bi-trash", "green");
+            }
+
+            TempData["SuccessMessage"] = $"Đã xóa cụm sân \"{name}\" thành công!";
+            return BackTo(returnUrl);
+        }
+
+        // 11b. Hủy yêu cầu xóa cụm sân: Quản lý sân rút lại yêu cầu, hoặc Chủ sân từ chối (giữ lại cụm sân)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CancelDeletionRequest(int id, string? returnUrl)
+        {
+            var facility = await ManagedFacilities().FirstOrDefaultAsync(f => f.Id == id);
+            if (facility == null) return DenyAccess();
+            if (facility.DeletionRequestedAt == null) return BackTo(returnUrl);
+
+            var requesterId = facility.DeletionRequestedById;
+            facility.DeletionRequestedAt = null;
+            facility.DeletionRequestedById = null;
+            facility.DeletionRequestNote = null;
+            await _unitOfWork.CompleteAsync();
+
+            if (IsOwner && requesterId != null && requesterId != GetCurrentUserId())
+            {
+                await _notifications.NotifyUserAsync(requesterId, $"Chủ sân giữ lại cụm sân {facility.Name}",
+                    "Yêu cầu xóa cụm sân của bạn không được duyệt.", "/Owner/Facility/Index", "bi-x-octagon", "red");
+            }
+
+            TempData["SuccessMessage"] = IsOwner
+                ? $"Đã từ chối yêu cầu xóa, giữ lại cụm sân \"{facility.Name}\"."
+                : $"Đã hủy yêu cầu xóa cụm sân \"{facility.Name}\".";
+            return BackTo(returnUrl);
         }
 
         // 12. Xác nhận / từ chối biên lai chuyển khoản của khách
@@ -1392,8 +1728,9 @@ namespace DACN.Areas.Owner.Controllers
             return BackToReferer(nameof(Bookings));
         }
 
-        // 13. Danh sách đơn bị hủy cần hoàn tiền / đã hoàn tiền
+        // 13. Danh sách đơn bị hủy cần hoàn tiền / đã hoàn tiền — chỉ Chủ sân
         [HttpGet]
+        [Authorize(Roles = AppRoles.Owner)]
         public async Task<IActionResult> Refunds(int? facilityId, bool done = false)
         {
             var facilities = await ManagedFacilities().ToListAsync();
@@ -1420,6 +1757,7 @@ namespace DACN.Areas.Owner.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Authorize(Roles = AppRoles.Owner)]
         public async Task<IActionResult> MarkRefunded(int bookingId, string? note)
         {
             var booking = await _unitOfWork.Bookings.Query().FirstOrDefaultAsync(b => b.Id == bookingId);
@@ -1428,59 +1766,6 @@ namespace DACN.Areas.Owner.Controllers
             var result = await _bookingService.MarkRefundedAsync(bookingId, note);
             TempData[result.IsSuccess ? "SuccessMessage" : "ErrorMessage"] = result.Message;
             return BackToReferer(nameof(Refunds));
-        }
-
-        // 14. Cài đặt thông báo Telegram cho cụm sân (bảng NotificationConfigs)
-        [HttpGet]
-        public async Task<IActionResult> NotificationSettings(int? facilityId)
-        {
-            var facilities = await ManagedFacilities().Include(f => f.NotificationConfig).OrderBy(f => f.Id).ToListAsync();
-            if (!facilities.Any())
-            {
-                TempData["ErrorMessage"] = "Bạn chưa có cụm sân nào.";
-                return RedirectToAction(nameof(CreateFacility));
-            }
-            var facility = facilities.FirstOrDefault(f => f.Id == facilityId) ?? facilities.First();
-            ViewBag.Facilities = facilities;
-            ViewBag.Facility = facility;
-            return View(facility.NotificationConfig ?? new NotificationConfig { FacilityId = facility.Id });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> NotificationSettings(int facilityId, string? telegramBotToken, string? telegramChatId, bool notifyOnNewBooking, string? submit)
-        {
-            if (!await CanManageFacilityAsync(facilityId)) return DenyAccess();
-
-            var cfg = await _unitOfWork.Context.NotificationConfigs.FirstOrDefaultAsync(c => c.FacilityId == facilityId);
-            if (cfg == null)
-            {
-                cfg = new NotificationConfig { FacilityId = facilityId };
-                _unitOfWork.Context.NotificationConfigs.Add(cfg);
-            }
-            cfg.TelegramBotToken = string.IsNullOrWhiteSpace(telegramBotToken) ? null : telegramBotToken.Trim();
-            cfg.TelegramChatId = string.IsNullOrWhiteSpace(telegramChatId) ? null : telegramChatId.Trim();
-            cfg.NotifyOnNewBooking = notifyOnNewBooking;
-            await _unitOfWork.CompleteAsync();
-
-            if (submit == "test")
-            {
-                if (cfg.TelegramBotToken == null || cfg.TelegramChatId == null)
-                {
-                    TempData["ErrorMessage"] = "Nhập Bot Token và Chat ID trước khi gửi thử.";
-                }
-                else
-                {
-                    var error = await _notifications.SendTelegramAsync(cfg.TelegramBotToken, cfg.TelegramChatId,
-                        "✅ DatSan247: kết nối Telegram thành công! Bạn sẽ nhận thông báo đơn đặt sân tại đây.");
-                    TempData[error == null ? "SuccessMessage" : "ErrorMessage"] = error ?? "Đã gửi tin nhắn thử tới Telegram.";
-                }
-            }
-            else
-            {
-                TempData["SuccessMessage"] = "Đã lưu cài đặt thông báo.";
-            }
-            return RedirectToAction(nameof(NotificationSettings), new { facilityId });
         }
 
         /// <summary>Quay lại trang trước (giữ bộ lọc) nếu là link nội bộ, không thì về action mặc định.</summary>

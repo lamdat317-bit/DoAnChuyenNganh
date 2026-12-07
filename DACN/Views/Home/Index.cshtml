@@ -278,13 +278,13 @@
                 <h3 class="text-white fw-bold mb-2">Bạn là chủ sân?</h3>
                 <p class="mb-0" style="color:#cbd5e1;">Quản lý lịch đặt, bảng giá theo khung giờ và theo dõi doanh thu trên một bảng điều khiển.</p>
             </div>
-            @if (User.IsInRole(DACN.Services.AppRoles.Owner) || User.IsInRole(DACN.Services.AppRoles.Admin))
+            @if (User.IsInRole(DACN.Services.AppRoles.Owner) || User.IsInRole(DACN.Services.AppRoles.Manager))
             {
                 <a asp-area="Owner" asp-controller="Facility" asp-action="Index" class="btn btn-primary btn-lg">Vào trang quản lý <i class="bi bi-arrow-right ms-1"></i></a>
             }
             else
             {
-                <span class="text-white-50 small">Liên hệ quản trị viên để được cấp tài khoản chủ sân<br /><strong class="text-white">hotro@datsan247.vn</strong></span>
+                <span class="text-white-50 small">Liên hệ chúng tôi để được cấp tài khoản chủ sân<br /><strong class="text-white">hotro@datsan247.vn</strong></span>
             }
         </div>
     </div>

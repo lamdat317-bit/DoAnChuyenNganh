@@ -12,6 +12,7 @@
     int totalCount = ViewBag.TotalCount ?? 0;
     int verifyCount = ViewBag.VerifyCount ?? 0;
     int refundCount = ViewBag.RefundCount ?? 0;
+    var isOwner = User.IsInRole(DACN.Services.AppRoles.Owner); // Quản lý sân: không xem doanh thu, không hoàn tiền, không xuất Excel
 }
 
 <div class="page-header">
@@ -26,7 +27,14 @@
 <div class="container">
     <div class="row g-3 mb-4">
         <div class="col-md-4"><div class="card stat-card"><span class="icon-bubble blue"><i class="bi bi-receipt"></i></span><div><div class="label">Số đơn (theo bộ lọc)</div><div class="value">@totalCount</div></div></div></div>
-        <div class="col-md-4"><div class="card stat-card"><span class="icon-bubble green"><i class="bi bi-cash-stack"></i></span><div><div class="label">Đã thu</div><div class="value">@(((decimal)ViewBag.TotalAmount).ToString("N0"))<small class="fs-6">đ</small></div></div></div></div>
+        @if (isOwner)
+        {
+            <div class="col-md-4"><div class="card stat-card"><span class="icon-bubble green"><i class="bi bi-cash-stack"></i></span><div><div class="label">Đã thu</div><div class="value">@(((decimal)ViewBag.TotalAmount).ToString("N0"))<small class="fs-6">đ</small></div></div></div></div>
+        }
+        else
+        {
+            <div class="col-md-4"><div class="card stat-card"><span class="icon-bubble green"><i class="bi bi-shield-exclamation"></i></span><div><div class="label">Cần xác nhận chuyển khoản</div><div class="value">@verifyCount</div></div></div></div>
+        }
         <div class="col-md-4"><div class="card stat-card"><span class="icon-bubble amber"><i class="bi bi-hourglass-split"></i></span><div><div class="label">Chờ thu tiền</div><div class="value">@ViewBag.UnpaidCount</div></div></div></div>
     </div>
 
@@ -37,9 +45,13 @@
             {
                 <a asp-action="Bookings" asp-route-status="verify" asp-route-facilityId="@selectedFacilityId" class="chip @(selectedStatus == "verify" ? "active" : "")"><i class="bi bi-shield-exclamation"></i> Cần xác nhận chuyển khoản <span class="count">@verifyCount</span></a>
             }
-            @if (refundCount > 0)
+            @if (refundCount > 0 && isOwner)
             {
                 <a asp-action="Refunds" asp-route-facilityId="@selectedFacilityId" class="chip"><i class="bi bi-arrow-counterclockwise"></i> Chờ hoàn tiền <span class="count">@refundCount</span></a>
+            }
+            else if (refundCount > 0)
+            {
+                <span class="chip"><i class="bi bi-arrow-counterclockwise"></i> Chờ Chủ sân hoàn tiền <span class="count">@refundCount</span></span>
             }
         </div>
     }
@@ -87,10 +99,13 @@
         <div class="small text-muted">Hiển thị <strong class="text-ink">@Model.Count</strong> / @totalCount đơn</div>
         <div class="d-flex gap-2">
             <button type="button" class="btn btn-light btn-sm" onclick="window.print()"><i class="bi bi-printer me-1"></i>In danh sách</button>
-            <a asp-action="ExportBookings" asp-route-facilityId="@selectedFacilityId" asp-route-status="@selectedStatus"
-               asp-route-date="@selectedDate" asp-route-q="@keyword" class="btn btn-soft btn-sm" data-no-loading>
-                <i class="bi bi-file-earmark-spreadsheet me-1"></i>Xuất Excel (CSV)
-            </a>
+            @if (isOwner)
+            {
+                <a asp-action="ExportBookings" asp-route-facilityId="@selectedFacilityId" asp-route-status="@selectedStatus"
+                   asp-route-date="@selectedDate" asp-route-q="@keyword" class="btn btn-soft btn-sm" data-no-loading>
+                    <i class="bi bi-file-earmark-spreadsheet me-1"></i>Xuất Excel (CSV)
+                </a>
+            }
         </div>
     </div>
 
@@ -125,8 +140,17 @@
                                 <div class="small text-muted">@(bk.CustomerPhone ?? bk.Customer?.PhoneNumber ?? "—")</div>
                             </td>
                             <td>
-                                <div class="fw-semibold text-ink">@bk.Court?.Name</div>
+                                <div class="fw-semibold text-ink">@bk.Court?.Name
+                                    @if (!string.IsNullOrEmpty(bk.TransferNote))
+                                    {
+                                        <i class="bi bi-arrow-left-right text-info ms-1" title="@bk.TransferNote"></i>
+                                    }
+                                </div>
                                 <div class="small text-muted text-truncate" style="max-width: 200px;">@bk.Court?.Facility?.Name</div>
+                                @if (!string.IsNullOrEmpty(bk.GroupCode))
+                                {
+                                    <a asp-action="Bookings" asp-route-q="@bk.GroupCode" class="small text-decoration-none" title="Xem các sân cùng lần đặt"><i class="bi bi-grid-3x3-gap me-1"></i>Nhóm @bk.GroupCode</a>
+                                }
                             </td>
                             <td>
                                 <div class="fw-semibold text-ink">@bk.BookingDate.ToString("dd/MM/yyyy")</div>
@@ -157,7 +181,7 @@
                                         </form>
                                         <button type="button" class="btn btn-light btn-sm text-danger" data-bs-toggle="modal" data-bs-target="#rejectProofModal" data-id="@bk.Id" title="Không nhận được tiền"><i class="bi bi-x-octagon"></i></button>
                                     }
-                                    @if (bk.PaymentStatus == PaymentStatus.RefundPending)
+                                    @if (bk.PaymentStatus == PaymentStatus.RefundPending && isOwner)
                                     {
                                         <a asp-action="Refunds" asp-route-facilityId="@bk.Court?.FacilityId" class="btn btn-accent btn-sm"><i class="bi bi-arrow-counterclockwise"></i> Hoàn tiền</a>
                                     }
@@ -196,6 +220,13 @@
                                                         <input type="hidden" name="status" value="@BookingStatus.Completed" />
                                                         <button type="submit" class="dropdown-item"><i class="bi bi-flag"></i>Đánh dấu hoàn thành</button>
                                                     </form>
+                                                </li>
+                                            }
+                                            @if (bk.Status != BookingStatus.Cancelled && bk.Status != BookingStatus.Completed && DACN.Services.BookingRules.EndsAt(bk) > DateTime.Now)
+                                            {
+                                                <li>
+                                                    <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#transferModal" data-id="@bk.Id"
+                                                            data-summary="@bk.Court?.Name · @bk.BookingDate.ToString("dd/MM/yyyy") @DACN.Services.BookingRules.Hm(bk.StartTime)–@DACN.Services.BookingRules.Hm(bk.EndTime)"><i class="bi bi-arrow-left-right"></i>Chuyển sân</button>
                                                 </li>
                                             }
                                             @if (bk.Status != BookingStatus.Cancelled && bk.Status != BookingStatus.Completed)
@@ -296,8 +327,57 @@
     </div>
 </div>
 
+<div class="modal fade" id="transferModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form asp-action="TransferBooking" method="post">
+                <input type="hidden" name="bookingId" id="transferBookingId" />
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-arrow-left-right me-1"></i>Chuyển sân đơn <span id="transferBookingCode" class="text-success"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="small text-muted mb-3" id="transferSummary"></div>
+                    <label class="form-label" for="transferTarget">Sân chuyển tới (còn trống cùng giờ)</label>
+                    <select name="targetCourtId" id="transferTarget" class="form-select" required></select>
+                    <div class="small text-danger mt-1 d-none" id="transferNone">Không còn sân con nào trống cùng khung giờ.</div>
+                    <label class="form-label mt-3" for="transferReason">Lý do <span class="text-muted fw-normal">(không bắt buộc)</span></label>
+                    <input type="text" name="reason" id="transferReason" class="form-control" maxlength="150" placeholder="VD: Sân 5A đang sửa đèn" />
+                    <div class="small text-muted mt-2">Giữ nguyên giờ chơi, số tiền và mã vé. Khách được báo qua thông báo / email.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-primary" id="transferSubmit" disabled>Chuyển sân</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 @section Scripts {
     <script>
+        document.getElementById('transferModal').addEventListener('show.bs.modal', function (e) {
+            const d = e.relatedTarget.dataset;
+            const select = document.getElementById('transferTarget');
+            const submit = document.getElementById('transferSubmit');
+            const none = document.getElementById('transferNone');
+            document.getElementById('transferBookingId').value = d.id;
+            document.getElementById('transferBookingCode').textContent = '#BK-' + d.id;
+            document.getElementById('transferSummary').textContent = 'Hiện tại: ' + d.summary;
+            document.getElementById('transferReason').value = '';
+            select.innerHTML = '<option>Đang tải...</option>';
+            submit.disabled = true;
+            none.classList.add('d-none');
+            fetch('@Url.Action("TransferTargets")?bookingId=' + encodeURIComponent(d.id), { headers: { 'Accept': 'application/json' } })
+                .then(r => r.ok ? r.json() : [])
+                .then(function (list) {
+                    select.innerHTML = '';
+                    list.forEach(function (c) { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name; select.appendChild(o); });
+                    submit.disabled = list.length === 0;
+                    none.classList.toggle('d-none', list.length > 0);
+                })
+                .catch(function () { select.innerHTML = ''; none.classList.remove('d-none'); });
+        });
         document.getElementById('modalProofView').addEventListener('show.bs.modal', function (e) {
             document.getElementById('modalProofImg').src = e.relatedTarget.dataset.src;
             document.getElementById('modalProofTitle').textContent = e.relatedTarget.dataset.title;

@@ -12,10 +12,24 @@ namespace DACN.Services
     /// </summary>
     public static class AppRoles
     {
+        /// <summary>Khách hàng.</summary>
         public const string Customer = nameof(UserRole.Customer);
-        public const string Owner = nameof(UserRole.FacilityOwner);
-        public const string Admin = nameof(UserRole.Admin);
-        public const string OwnerOrAdmin = Owner + "," + Admin;
+
+        /// <summary>Quản lý sân: vận hành các cụm sân được giao.</summary>
+        public const string Manager = nameof(UserRole.FacilityManager);
+
+        /// <summary>Chủ sân: cấp cao nhất, toàn quyền hệ thống.</summary>
+        public const string Owner = nameof(UserRole.Owner);
+
+        /// <summary>Khu vận hành sân (/Owner): Quản lý sân và Chủ sân.</summary>
+        public const string Staff = Manager + "," + Owner;
+
+        public static string Label(UserRole role) => role switch
+        {
+            UserRole.Owner => "Chủ sân",
+            UserRole.FacilityManager => "Quản lý sân",
+            _ => "Khách hàng"
+        };
     }
 
     /// <summary>

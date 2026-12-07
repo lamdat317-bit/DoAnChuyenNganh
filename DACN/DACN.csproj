@@ -9,7 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Cấu hình email Admin lưu trên web (có mật khẩu): không publish, không làm dotnet watch khởi động lại khi lưu -->
+    <!-- Cấu hình email (có mật khẩu): không publish, không làm dotnet watch khởi động lại khi lưu -->
+    <!-- Khi đưa lên máy chủ thật: khai báo SMTP bằng biến môi trường Smtp__Host, Smtp__User, Smtp__Password... -->
     <Content Update="smtp.local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" Watch="false" />
   </ItemGroup>
 

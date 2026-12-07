@@ -73,7 +73,10 @@ namespace DACN.Models
         public virtual SportType? SportType { get; set; }
 
         // Navigation Properties
-        /// <summary>Kiểm duyệt của Admin: chỉ cụm sân Approved mới hiển thị cho khách.</summary>
+        /// <summary>
+        /// Kiểm duyệt của Chủ sân: chỉ cụm sân Approved mới hiển thị cho khách.
+        /// Cụm sân do Quản lý sân thêm bắt đầu ở Pending, chờ Chủ sân duyệt.
+        /// </summary>
         [Display(Name = "Trạng thái duyệt")]
         public FacilityApprovalStatus ApprovalStatus { get; set; } = FacilityApprovalStatus.Pending;
 
@@ -82,6 +85,17 @@ namespace DACN.Models
         public string? ApprovalNote { get; set; }
 
         public DateTime? ApprovedAt { get; set; }
+
+        /// <summary>Quản lý sân yêu cầu xóa cụm sân, chờ Chủ sân duyệt (null = không có yêu cầu).</summary>
+        public DateTime? DeletionRequestedAt { get; set; }
+
+        /// <summary>Id tài khoản gửi yêu cầu xóa (không ràng buộc khóa ngoại để tài khoản bị xóa không kéo theo cụm sân).</summary>
+        [StringLength(450)]
+        public string? DeletionRequestedById { get; set; }
+
+        [Display(Name = "Lý do xóa")]
+        [StringLength(500)]
+        public string? DeletionRequestNote { get; set; }
 
         /// <summary>
         /// Mở qua nửa đêm khi giờ đóng cửa nhỏ hơn hoặc bằng giờ mở cửa (vd 16:00 → 02:00).
@@ -92,7 +106,9 @@ namespace DACN.Models
 
         public virtual ICollection<Court> Courts { get; set; } = new List<Court>();
         public virtual ICollection<FacilityService> Services { get; set; } = new List<FacilityService>();
-        public virtual NotificationConfig? NotificationConfig { get; set; }
         public virtual ICollection<Review> Reviews { get; set; } = new List<Review>();
+
+        /// <summary>Các tài khoản Quản lý sân được Chủ sân giao phụ trách cụm sân này.</summary>
+        public virtual ICollection<FacilityStaff> Staff { get; set; } = new List<FacilityStaff>();
     }
 }

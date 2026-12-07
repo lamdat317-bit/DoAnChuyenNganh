@@ -3,21 +3,26 @@
 @using DACN.Services
 @{
     ViewData["Title"] = "Duyệt cụm sân";
-    string status = ViewBag.Status ?? "pending";
+    string status = ViewBag.Status ?? "all";
+    var staffNames = ViewBag.StaffNames as Dictionary<int, string> ?? new();
+    var requesterNames = ViewBag.RequesterNames as Dictionary<string, string> ?? new();
     var tabs = new[]
     {
         ("pending", "Chờ duyệt", (int)ViewBag.PendingCount),
-        ("approved", "Đã duyệt", (int)ViewBag.ApprovedCount),
-        ("rejected", "Bị từ chối", (int)ViewBag.RejectedCount),
+        ("deletion", "Yêu cầu xóa", (int)ViewBag.DeletionCount),
+        ("approved", "Đang hiển thị", (int)ViewBag.ApprovedCount),
+        ("rejected", "Đang ẩn / từ chối", (int)ViewBag.RejectedCount),
         ("all", "Tất cả", (int)ViewBag.PendingCount + (int)ViewBag.ApprovedCount + (int)ViewBag.RejectedCount),
     };
+    // Sau khi xóa / giữ lại thì quay về đúng tab đang xem
+    var returnUrl = Url.Action("Index", new { status });
 }
 
 <div class="page-header">
     <div class="container">
-        <span class="eyebrow">Quản trị hệ thống</span>
+        <span class="eyebrow">Chủ sân · Hệ thống</span>
         <h1>Duyệt cụm sân</h1>
-        <p class="sub">Cụm sân do chủ sân đăng ký chỉ hiển thị cho khách và nhận đặt online sau khi được duyệt.</p>
+        <p class="sub">Duyệt cụm sân Quản lý sân thêm mới, duyệt yêu cầu xóa, và bật / tắt hiển thị công khai. Cụm sân đang ẩn vẫn vận hành và đặt tại quầy bình thường.</p>
         <partial name="_ManageNav" />
     </div>
 </div>
@@ -34,8 +39,8 @@
     {
         <div class="panel empty-state">
             <span class="icon-bubble lg green"><i class="bi bi-patch-check"></i></span>
-            <h5>@(status == "pending" ? "Không có cụm sân nào chờ duyệt" : "Không có cụm sân nào")</h5>
-            <p class="mb-0">Khi chủ sân đăng ký cụm sân mới, bạn sẽ nhận được thông báo.</p>
+            <h5>@(status switch { "pending" => "Không có cụm sân nào chờ duyệt", "deletion" => "Không có yêu cầu xóa nào", _ => "Không có cụm sân nào" })</h5>
+            <p class="mb-0">Khi Quản lý sân thêm cụm sân mới hoặc yêu cầu xóa, bạn sẽ nhận được thông báo.</p>
         </div>
     }
     else
@@ -45,23 +50,30 @@
             {
                 var (tone, text) = f.ApprovalStatus switch
                 {
-                    FacilityApprovalStatus.Approved => ("success", "Đã duyệt"),
-                    FacilityApprovalStatus.Rejected => ("danger", "Bị từ chối"),
+                    FacilityApprovalStatus.Approved => ("success", "Đang hiển thị"),
+                    FacilityApprovalStatus.Rejected => ("danger", "Đang ẩn"),
                     _ => ("warning", "Chờ duyệt")
                 };
+                staffNames.TryGetValue(f.Id, out var managers);
                 <div class="col-lg-6">
-                    <div class="panel h-100">
+                    <div class="panel h-100 @(f.DeletionRequestedAt != null ? "border-danger" : "")">
                         <div class="panel-body">
                             <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                                 <div class="min-w-0">
                                     <div class="fw-bold text-ink fs-5 text-truncate">@f.Name</div>
                                     <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i>@f.Address@(f.City != null ? $", {f.City.Name}" : "")</div>
                                 </div>
-                                <span class="badge-soft @tone text-nowrap">@text</span>
+                                <div class="d-flex flex-column align-items-end gap-1">
+                                    <span class="badge-soft @tone text-nowrap">@text</span>
+                                    @if (f.DeletionRequestedAt != null)
+                                    {
+                                        <span class="badge-soft danger text-nowrap"><i class="bi bi-trash"></i> Yêu cầu xóa</span>
+                                    }
+                                </div>
                             </div>
                             <div class="row g-2 small mb-3">
                                 <div class="col-6"><span class="text-muted">Chủ sân:</span> <span class="fw-semibold text-ink">@f.Owner?.FullName</span></div>
-                                <div class="col-6"><span class="text-muted">Liên hệ:</span> @(f.Owner?.PhoneNumber ?? f.Owner?.Email)</div>
+                                <div class="col-6"><span class="text-muted">Quản lý sân:</span> @(managers ?? "—")</div>
                                 <div class="col-6"><span class="text-muted">Môn:</span> @f.SportType?.Name</div>
                                 <div class="col-6"><span class="text-muted">Giờ mở:</span> @BookingRules.OpenHoursText(f)</div>
                                 <div class="col-6"><span class="text-muted">Số sân con:</span> @f.Courts.Count</div>
@@ -76,8 +88,34 @@
                             }
                             @if (f.ApprovalStatus == FacilityApprovalStatus.Rejected && !string.IsNullOrEmpty(f.ApprovalNote))
                             {
-                                <div class="alert alert-danger small py-2">Lý do từ chối: @f.ApprovalNote</div>
+                                <div class="alert alert-danger small py-2">Lý do: @f.ApprovalNote</div>
                             }
+
+                            @if (f.DeletionRequestedAt != null)
+                            {
+                                var requester = f.DeletionRequestedById != null && requesterNames.TryGetValue(f.DeletionRequestedById, out var rn) ? rn : "Quản lý sân";
+                                <div class="alert alert-danger small py-2 mb-2">
+                                    <i class="bi bi-trash me-1"></i><strong>@requester</strong> yêu cầu xóa lúc @f.DeletionRequestedAt.Value.ToLocalTime().ToString("HH:mm dd/MM/yyyy")
+                                    @if (!string.IsNullOrEmpty(f.DeletionRequestNote))
+                                    {
+                                        <div>Lý do: @f.DeletionRequestNote</div>
+                                    }
+                                </div>
+                                <div class="d-flex flex-wrap gap-2 mb-2">
+                                    <form asp-area="Owner" asp-controller="Facility" asp-action="DeleteFacility" method="post" class="m-0"
+                                          data-confirm-message="Xóa vĩnh viễn cụm sân @f.Name? Chỉ xóa được khi cụm sân chưa từng có đơn đặt.">
+                                        <input type="hidden" name="id" value="@f.Id" />
+                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                        <button type="submit" class="btn btn-danger btn-sm"><i class="bi bi-trash me-1"></i>Đồng ý xóa</button>
+                                    </form>
+                                    <form asp-area="Owner" asp-controller="Facility" asp-action="CancelDeletionRequest" method="post" class="m-0">
+                                        <input type="hidden" name="id" value="@f.Id" />
+                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                        <button type="submit" class="btn btn-light btn-sm"><i class="bi bi-arrow-counterclockwise me-1"></i>Giữ lại</button>
+                                    </form>
+                                </div>
+                            }
+
                             <div class="d-flex flex-wrap gap-2">
                                 <a asp-area="" asp-controller="Booking" asp-action="FacilityDetail" asp-route-id="@f.Id" target="_blank" class="btn btn-light btn-sm"><i class="bi bi-eye me-1"></i>Xem trang sân</a>
                                 @if (f.ApprovalStatus != FacilityApprovalStatus.Approved)
@@ -85,13 +123,24 @@
                                     <form asp-action="Review" method="post" class="m-0">
                                         <input type="hidden" name="id" value="@f.Id" />
                                         <input type="hidden" name="approve" value="true" />
-                                        <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-check2 me-1"></i>Duyệt</button>
+                                        <button type="submit" class="btn btn-primary btn-sm">
+                                            @if (f.ApprovalStatus == FacilityApprovalStatus.Pending)
+                                            {
+                                                <i class="bi bi-check2 me-1"></i><span>Duyệt</span>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-eye me-1"></i><span>Hiển thị công khai</span>
+                                            }
+                                        </button>
                                     </form>
                                 }
                                 @if (f.ApprovalStatus != FacilityApprovalStatus.Rejected)
                                 {
-                                    <button type="button" class="btn btn-light btn-sm text-danger" data-bs-toggle="modal" data-bs-target="#rejectModal" data-id="@f.Id" data-name="@f.Name">
-                                        <i class="bi bi-x-lg me-1"></i>@(f.ApprovalStatus == FacilityApprovalStatus.Approved ? "Gỡ duyệt" : "Từ chối")
+                                    var isNew = f.ApprovalStatus == FacilityApprovalStatus.Pending;
+                                    <button type="button" class="btn btn-light btn-sm text-danger" data-bs-toggle="modal" data-bs-target="#rejectModal"
+                                            data-id="@f.Id" data-name="@f.Name" data-new="@(isNew ? "1" : "0")">
+                                        <i class="bi @(isNew ? "bi-x-lg" : "bi-eye-slash") me-1"></i>@(isNew ? "Từ chối" : "Ẩn khỏi khách")
                                     </button>
                                 }
                             </div>
@@ -110,14 +159,14 @@
                 <input type="hidden" name="id" id="rejectId" />
                 <input type="hidden" name="approve" value="false" />
                 <div class="modal-body p-4">
-                    <h5 class="fw-bold mb-1">Từ chối "<span id="rejectName"></span>"</h5>
-                    <p class="small text-muted">Cụm sân sẽ bị ẩn khỏi trang tìm sân. Chủ sân nhận thông báo kèm lý do và có thể chỉnh sửa để gửi duyệt lại.</p>
+                    <h5 class="fw-bold mb-1"><span id="rejectVerb">Ẩn</span> "<span id="rejectName"></span>"</h5>
+                    <p class="small text-muted">Cụm sân sẽ không hiển thị trên trang tìm sân và không nhận đặt online. Có thể bật hiển thị lại bất cứ lúc nào. Quản lý sân phụ trách nhận được thông báo kèm lý do.</p>
                     <label class="form-label small" for="rejectNote">Lý do <span class="text-danger">*</span></label>
                     <textarea name="note" id="rejectNote" class="form-control" rows="3" maxlength="500" required placeholder="VD: Địa chỉ chưa rõ ràng, thiếu ảnh / mô tả sân..."></textarea>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn btn-danger">Từ chối</button>
+                    <button type="submit" class="btn btn-danger" id="rejectSubmit">Ẩn cụm sân</button>
                 </div>
             </form>
         </div>
@@ -127,8 +176,12 @@
 @section Scripts {
     <script>
         document.getElementById('rejectModal').addEventListener('show.bs.modal', function (e) {
-            document.getElementById('rejectId').value = e.relatedTarget.dataset.id;
-            document.getElementById('rejectName').textContent = e.relatedTarget.dataset.name;
+            const d = e.relatedTarget.dataset;
+            const isNew = d.new === '1';
+            document.getElementById('rejectId').value = d.id;
+            document.getElementById('rejectName').textContent = d.name;
+            document.getElementById('rejectVerb').textContent = isNew ? 'Từ chối' : 'Ẩn';
+            document.getElementById('rejectSubmit').textContent = isNew ? 'Từ chối' : 'Ẩn cụm sân';
         });
     </script>
 }

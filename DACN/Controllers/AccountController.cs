@@ -36,8 +36,8 @@ namespace DACN.Controllers
         {
             return user.Role switch
             {
-                UserRole.Admin => RedirectToAction("Index", "Dashboard", new { area = "Admin" }),
-                UserRole.FacilityOwner => RedirectToAction("Index", "Facility", new { area = "Owner" }),
+                UserRole.Owner => RedirectToAction("Index", "Dashboard", new { area = "Admin" }),
+                UserRole.FacilityManager => RedirectToAction("Index", "Facility", new { area = "Owner" }),
                 _ => RedirectToAction("Index", "Home")
             };
         }
@@ -94,7 +94,7 @@ namespace DACN.Controllers
                 var lockoutEnd = await _userManager.GetLockoutEndDateAsync(user);
                 var minutesLeft = lockoutEnd.HasValue ? (int)Math.Ceiling((lockoutEnd.Value - DateTimeOffset.UtcNow).TotalMinutes) : 0;
                 ModelState.AddModelError(string.Empty, lockoutEnd.HasValue && lockoutEnd.Value > DateTimeOffset.UtcNow.AddDays(1)
-                    ? "Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên."
+                    ? "Tài khoản này đã bị khóa. Vui lòng liên hệ chủ sân."
                     : $"Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau {Math.Max(1, minutesLeft)} phút hoặc dùng \"Quên mật khẩu\".");
                 return View(model);
             }
@@ -134,7 +134,7 @@ namespace DACN.Controllers
             }
 
             // Đăng ký tài khoản công khai: LUÔN LUÔN LÀ KHÁCH HÀNG (Customer)
-            // Chỉ có Admin mới có quyền tạo tài khoản Quản lý / Chủ sân (FacilityOwner)
+            // Tài khoản Quản lý sân / Chủ sân chỉ do Chủ sân cấp (Hệ thống › Người dùng)
             var user = new ApplicationUser
             {
                 UserName = model.Email,
@@ -276,7 +276,7 @@ namespace DACN.Controllers
             string email = role?.ToLower() switch
             {
                 "owner" => "owner@datsan247.vn",
-                "admin" => "admin@datsan247.vn",
+                "manager" => DACN.Data.DbInitializer.DemoManagerEmail,
                 _ => "customer@gmail.com"
             };
 

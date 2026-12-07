@@ -9,35 +9,35 @@ namespace DACN.Services
     /// Hủy đơn + hoàn tiền tự động vào ví.
     /// - Khách tự hủy: chỉ trước giờ chơi. Đơn chưa thanh toán: hủy để nhả sân. Đơn đã thanh toán bằng ví:
     ///   hoàn theo <see cref="PaymentPolicy.RefundPercent"/> (≥12h 100%, 6h–12h 50%, &lt;6h 0%).
-    /// - Chủ sân / Admin hủy: hoàn 100% (lỗi không phải ở khách).
+    /// - Chủ sân / Quản lý sân của cụm sân hủy: hoàn 100% (lỗi không phải ở khách). Tiền hoàn lấy từ ví Chủ sân.
     /// - Đơn đã trả bằng hình thức cũ (chuyển khoản / tiền mặt, không có giao dịch ví): chuyển "Chờ hoàn tiền" để chủ sân hoàn tay như trước.
     /// </summary>
     public partial class PaymentService
     {
         private sealed record CancelContext(Booking Booking, string FacilityOwnerId, int FacilityId, string FacilityName,
-            bool IsCustomer, bool IsOwnerOrAdmin, BankTransaction? WalletPayment);
+            bool IsCustomer, bool IsStaff, BankTransaction? WalletPayment);
 
         private async Task<CancelContext?> LoadCancelContextAsync(Booking? b, string userId)
         {
             if (b == null) return null;
             var facility = await _db.Courts.Where(c => c.Id == b.CourtId)
                 .Select(c => new { c.FacilityId, c.Facility!.OwnerId, c.Facility.Name }).FirstAsync();
-            bool isAdmin = await _db.Users.AnyAsync(u => u.Id == userId && u.Role == UserRole.Admin);
-            bool isOwnerOrAdmin = isAdmin || facility.OwnerId == userId;
+            // Chủ sân, hoặc Quản lý sân được giao cụm sân này
+            bool isStaff = await FacilityAccess.CanOperateAsync(_db, userId, facility.FacilityId);
             bool isCustomer = b.CustomerId == userId && !b.IsCounterBooking;
             var payment = await _db.BankTransactions.AsNoTracking()
                 .FirstOrDefaultAsync(t => t.BookingId == b.Id && t.Type == BankTransactionType.Payment);
-            return new CancelContext(b, facility.OwnerId, facility.FacilityId, facility.Name, isCustomer, isOwnerOrAdmin, payment);
+            return new CancelContext(b, facility.OwnerId, facility.FacilityId, facility.Name, isCustomer, isStaff, payment);
         }
 
         /// <summary>Lý do không được hủy (null = được) và % hoàn tiền.</summary>
         private (string? Block, int Percent) EvaluateCancel(CancelContext ctx)
         {
             var b = ctx.Booking;
-            if (!ctx.IsCustomer && !ctx.IsOwnerOrAdmin) return ("Bạn không có quyền hủy đơn đặt sân này.", 0);
+            if (!ctx.IsCustomer && !ctx.IsStaff) return ("Bạn không có quyền hủy đơn đặt sân này.", 0);
             if (b.Status == BookingStatus.Cancelled) return ($"Đơn #BK-{b.Id} đã được hủy trước đó.", 0);
             if (b.Status == BookingStatus.Completed) return ($"Đơn #BK-{b.Id} đã hoàn thành, không thể hủy.", 0);
-            if (ctx.IsOwnerOrAdmin) return (null, 100);
+            if (ctx.IsStaff) return (null, 100);
 
             var hoursBefore = (BookingRules.StartsAt(b) - LocalNow).TotalHours;
             if (hoursBefore <= 0) return ("Đã đến hoặc quá giờ chơi nên không thể tự hủy đơn. Vui lòng liên hệ chủ sân.", 0);
@@ -80,7 +80,7 @@ namespace DACN.Services
                     percent = p;
 
                     var now = UtcNow;
-                    var byText = ctx.IsOwnerOrAdmin && !ctx.IsCustomer ? "Chủ sân hủy" : "Khách hủy";
+                    var byText = ctx.IsStaff && !ctx.IsCustomer ? "Chủ sân hủy" : "Khách hủy";
                     var note = reason == null ? null : $"{byText}: {reason}";
 
                     if (ctx.WalletPayment != null)
@@ -136,7 +136,7 @@ namespace DACN.Services
                 }
                 catch (InsufficientFundsException)
                 {
-                    return PaymentResult.Fail("Ví chủ sân không đủ số dư để hoàn tiền. Vui lòng liên hệ quản trị viên.");
+                    return PaymentResult.Fail("Ví chủ sân không đủ số dư để hoàn tiền. Vui lòng báo Chủ sân nạp thêm tiền vào ví.");
                 }
                 catch (BankException ex)
                 {
@@ -166,7 +166,7 @@ namespace DACN.Services
 
             await NotifySafeAsync(async () =>
             {
-                if (ctx.IsCustomer && !ctx.IsOwnerOrAdmin)
+                if (ctx.IsCustomer && !ctx.IsStaff)
                 {
                     await _notifications.NotifyFacilityOwnerAsync(ctx.FacilityId, $"Khách hủy đơn #BK-{b.Id}",
                         $"{b.CustomerName} đã hủy {where}.{refundText}",

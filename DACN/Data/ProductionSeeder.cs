@@ -6,17 +6,18 @@ using Microsoft.EntityFrameworkCore;
 namespace DACN.Data
 {
     /// <summary>
-    /// Dữ liệu khởi tạo khi chạy THẬT (không phải Development): chỉ tạo danh mục cần thiết và 1 tài khoản Admin
-    /// lấy từ cấu hình. Không tạo tài khoản mẫu có mật khẩu mặc định, không tạo sân / đơn mẫu.
+    /// Dữ liệu khởi tạo khi chạy THẬT (không phải Development): chỉ tạo danh mục cần thiết và 1 tài khoản Chủ sân
+    /// (cấp cao nhất) lấy từ cấu hình. Không tạo tài khoản mẫu có mật khẩu mặc định, không tạo sân / đơn mẫu.
     ///
-    /// Cấu hình Admin (appsettings.Production.json, biến môi trường hoặc user-secrets):
-    ///   "Seed": { "AdminEmail": "...", "AdminPassword": "..." }
-    ///   hoặc biến môi trường Seed__AdminEmail / Seed__AdminPassword
+    /// Cấu hình Chủ sân (appsettings.Production.json, biến môi trường hoặc user-secrets):
+    ///   "Seed": { "OwnerEmail": "...", "OwnerPassword": "..." }
+    ///   hoặc biến môi trường Seed__OwnerEmail / Seed__OwnerPassword
+    ///   (vẫn nhận tên cũ Seed:AdminEmail / Seed:AdminPassword)
     /// </summary>
     public static class ProductionSeeder
     {
         private const string DemoPassword = "Password@123";
-        private static readonly string[] DemoEmails = { "admin@datsan247.vn", "owner@datsan247.vn", "customer@gmail.com" };
+        private static readonly string[] DemoEmails = { "admin@datsan247.vn", "owner@datsan247.vn", DbInitializer.DemoManagerEmail, "customer@gmail.com" };
 
         public static async Task SeedAsync(ApplicationDbContext context, UserManager<ApplicationUser> userManager,
             IConfiguration config, ILogger logger)
@@ -48,31 +49,32 @@ namespace DACN.Data
                 logger.LogWarning("Đã khóa tài khoản mẫu {Email} vì vẫn dùng mật khẩu mặc định. Đổi mật khẩu rồi mở khóa nếu muốn dùng.", email);
             }
 
-            if (await context.Users.AnyAsync(u => u.Role == UserRole.Admin && (u.LockoutEnd == null || u.LockoutEnd < DateTimeOffset.UtcNow)))
+            var now = DateTimeOffset.UtcNow;
+            if (await context.Users.AnyAsync(u => u.Role == UserRole.Owner && (u.LockoutEnd == null || u.LockoutEnd < now)))
                 return;
 
-            var adminEmail = config["Seed:AdminEmail"]?.Trim();
-            var adminPassword = config["Seed:AdminPassword"];
-            if (string.IsNullOrEmpty(adminEmail) || string.IsNullOrEmpty(adminPassword))
+            var ownerEmail = (config["Seed:OwnerEmail"] ?? config["Seed:AdminEmail"])?.Trim();
+            var ownerPassword = config["Seed:OwnerPassword"] ?? config["Seed:AdminPassword"];
+            if (string.IsNullOrEmpty(ownerEmail) || string.IsNullOrEmpty(ownerPassword))
             {
-                logger.LogWarning("Chưa có tài khoản Admin. Hãy cấu hình Seed:AdminEmail và Seed:AdminPassword rồi khởi động lại.");
+                logger.LogWarning("Chưa có tài khoản Chủ sân. Hãy cấu hình Seed:OwnerEmail và Seed:OwnerPassword rồi khởi động lại.");
                 return;
             }
 
-            var admin = new ApplicationUser
+            var owner = new ApplicationUser
             {
-                UserName = adminEmail,
-                Email = adminEmail,
-                FullName = "Quản Trị Viên Hệ Thống",
-                Role = UserRole.Admin,
+                UserName = ownerEmail,
+                Email = ownerEmail,
+                FullName = "Chủ Sân",
+                Role = UserRole.Owner,
                 CreatedAt = DateTime.UtcNow,
                 EmailConfirmed = true
             };
-            var result = await userManager.CreateAsync(admin, adminPassword);
+            var result = await userManager.CreateAsync(owner, ownerPassword);
             if (result.Succeeded)
-                logger.LogInformation("Đã tạo tài khoản Admin {Email} từ cấu hình.", adminEmail);
+                logger.LogInformation("Đã tạo tài khoản Chủ sân {Email} từ cấu hình.", ownerEmail);
             else
-                logger.LogWarning("Không tạo được Admin {Email}: {Errors}", adminEmail, string.Join("; ", result.Errors.Select(e => e.Description)));
+                logger.LogWarning("Không tạo được Chủ sân {Email}: {Errors}", ownerEmail, string.Join("; ", result.Errors.Select(e => e.Description)));
         }
     }
 }

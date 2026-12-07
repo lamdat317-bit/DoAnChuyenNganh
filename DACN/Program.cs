@@ -15,7 +15,7 @@ System.Globalization.CultureInfo.CurrentCulture = appCulture;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Cấu hình gửi email thật (Gmail SMTP...) do Admin nhập ở Quản trị → Cấu hình email.
+// Cấu hình gửi email thật (Gmail SMTP...) đặt trong smtp.local.json (sửa trực tiếp file, trang cấu hình trên web đã tắt).
 // File nằm trong .gitignore (chứa mật khẩu ứng dụng) và được nạp sau cùng nên ghi đè mục "Smtp" của appsettings.json.
 builder.Configuration.AddJsonFile(SmtpSettingsStore.FileName, optional: true, reloadOnChange: true);
 
@@ -70,6 +70,8 @@ builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
 
 builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddScoped<IFacilityService, DACN.Services.FacilityService>();
+// Bảo trì sân con + chuyển đơn sang sân con khác
+builder.Services.AddScoped<ICourtOperationsService, CourtOperationsService>();
 
 // Ngân hàng ảo: ví người dùng, chuyển tiền có khóa dòng + transaction
 builder.Services.AddScoped<IBankService, BankService>();
@@ -80,8 +82,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 // Trợ lý đặt sân trong khung chat (chạy offline, trả lời bằng dữ liệu thật trong DB)
 builder.Services.AddScoped<DACN.Services.Assistant.SportAssistant>();
 
-// Thông báo (trong app + Telegram chủ sân + email SMTP) và vòng đời đơn (tự hoàn thành, nhắc lịch)
-builder.Services.AddHttpClient("telegram", c => c.Timeout = TimeSpan.FromSeconds(8));
+// Thông báo (trong app + email SMTP cho khách) và vòng đời đơn (tự hoàn thành, nhắc lịch)
 builder.Services.AddScoped<IAppEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<SmtpSettingsStore>();
 builder.Services.AddScoped<INotificationService, NotificationService>();

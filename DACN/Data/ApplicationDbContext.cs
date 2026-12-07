@@ -20,7 +20,6 @@ namespace DACN.Data
         public DbSet<Booking> Bookings => Set<Booking>();
         public DbSet<BookingServiceDetail> BookingServiceDetails => Set<BookingServiceDetail>();
         public DbSet<CustomerProfile> CustomerProfiles => Set<CustomerProfile>();
-        public DbSet<NotificationConfig> NotificationConfigs => Set<NotificationConfig>();
         public DbSet<MatchPost> MatchPosts => Set<MatchPost>();
         public DbSet<MatchJoinRequest> MatchJoinRequests => Set<MatchJoinRequest>();
         public DbSet<Review> Reviews => Set<Review>();
@@ -32,6 +31,8 @@ namespace DACN.Data
         public DbSet<RecentlyViewedFacility> RecentlyViewedFacilities => Set<RecentlyViewedFacility>();
         public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
         public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
+        public DbSet<CourtMaintenance> CourtMaintenances => Set<CourtMaintenance>();
+        public DbSet<FacilityStaff> FacilityStaffs => Set<FacilityStaff>();
 
         /// <summary>
         /// Cột SQL kiểu time chỉ lưu tối đa 23:59:59.9999999 nên mốc 24:00 (nửa đêm, dùng cho sân mở tới khuya)
@@ -68,6 +69,21 @@ namespace DACN.Data
                 entity.HasIndex(f => f.SportTypeId);
                 entity.HasIndex(f => f.CityId);
                 entity.HasIndex(f => f.OwnerId);
+            });
+
+            // Quản lý sân được giao cụm sân (xóa cụm sân / tài khoản thì bỏ luôn phân công)
+            builder.Entity<FacilityStaff>(entity =>
+            {
+                entity.HasKey(s => new { s.FacilityId, s.UserId });
+                entity.HasOne(s => s.Facility)
+                      .WithMany(f => f.Staff)
+                      .HasForeignKey(s => s.FacilityId)
+                      .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(s => s.User)
+                      .WithMany()
+                      .HasForeignKey(s => s.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
+                entity.HasIndex(s => s.UserId);
             });
 
             // Configure FacilityService
@@ -135,9 +151,21 @@ namespace DACN.Data
 
                 entity.HasIndex(b => b.CustomerId);
                 entity.HasIndex(b => b.Status);
+                entity.HasIndex(b => b.GroupCode)
+                      .HasFilter("[GroupCode] IS NOT NULL");
                 entity.HasIndex(b => b.CheckInCode)
                       .IsUnique()
                       .HasFilter("[CheckInCode] IS NOT NULL");
+            });
+
+            // Lịch bảo trì sân con: xóa sân con thì xóa luôn lịch bảo trì
+            builder.Entity<CourtMaintenance>(entity =>
+            {
+                entity.HasOne(m => m.Court)
+                      .WithMany(c => c.Maintenances)
+                      .HasForeignKey(m => m.CourtId)
+                      .OnDelete(DeleteBehavior.Cascade);
+                entity.ToTable(t => t.HasCheckConstraint("CK_CourtMaintenances_Range", "[EndAt] > [StartAt]"));
             });
 
             // Configure BookingServiceDetail
@@ -266,18 +294,6 @@ namespace DACN.Data
                       .HasPrecision(18, 2);
 
                 entity.HasIndex(p => p.ApplicationUserId)
-                      .IsUnique();
-            });
-
-            // Configure NotificationConfig
-            builder.Entity<NotificationConfig>(entity =>
-            {
-                entity.HasOne(n => n.Facility)
-                      .WithOne(f => f.NotificationConfig)
-                      .HasForeignKey<NotificationConfig>(n => n.FacilityId)
-                      .OnDelete(DeleteBehavior.Cascade);
-
-                entity.HasIndex(n => n.FacilityId)
                       .IsUnique();
             });
 

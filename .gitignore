@@ -7,3 +7,6 @@ obj/
 
 # Cấu hình gửi email thật (chứa mật khẩu ứng dụng Gmail) — không đẩy lên Git
 **/smtp.local.json
+
+# Cấu hình riêng của Claude Code trên máy (không đưa lên Git)
+.claude/

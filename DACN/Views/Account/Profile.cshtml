@@ -11,7 +11,7 @@
         VipTier.Silver => ("silver", "Bạc"),
         _ => ("standard", "Thành viên")
     };
-    var roleLabel = u.Role switch { UserRole.Admin => "Quản trị viên", UserRole.FacilityOwner => "Chủ sân", _ => "Khách hàng" };
+    var roleLabel = DACN.Services.AppRoles.Label(u.Role);
     // Tiến độ lên hạng tiếp theo
     decimal nextTarget = Model.TotalSpent > 2000000 ? 0 : (Model.TotalSpent > 500000 ? 2000000 : 500000);
     int progress = nextTarget == 0 ? 100 : (int)Math.Min(100, Model.TotalSpent * 100 / nextTarget);

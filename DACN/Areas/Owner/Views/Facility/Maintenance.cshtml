@@ -1,0 +1,227 @@
+@{
+    var facility = (DACN.Models.Facility)ViewBag.Facility;
+    ViewData["Title"] = $"Bảo trì sân · {facility.Name}";
+    var allFacilities = ViewBag.AllFacilities as List<DACN.Models.Facility> ?? new();
+    var current = ViewBag.Current as List<DACN.Models.CourtMaintenance> ?? new();
+    var past = ViewBag.Past as List<DACN.Models.CourtMaintenance> ?? new();
+    var conflicts = ViewBag.Conflicts as List<(DACN.Models.CourtMaintenance Maintenance, DACN.Models.Booking Booking, List<DACN.Models.Court> FreeCourts)> ?? new();
+    var selectedCourtId = ViewBag.SelectedCourtId as int?;
+    var now = DateTime.Now;
+    var defaultStart = now.AddMinutes(60 - now.Minute);
+    var defaultEnd = defaultStart.AddHours(2);
+    string Hm(TimeSpan t) => DACN.Services.BookingRules.Hm(t);
+}
+
+<div class="page-header">
+    <div class="container">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+            <div class="min-w-0">
+                <span class="eyebrow">Bảo trì sân con</span>
+                <h1 class="text-truncate">@facility.Name</h1>
+                <p class="sub">Đặt lịch bảo trì để khóa sân trong khoảng thời gian; khách sẽ không đặt được sân trong lúc bảo trì.</p>
+            </div>
+            @if (allFacilities.Count > 1)
+            {
+                <select class="form-select form-select-sm" style="max-width: 260px;" aria-label="Đổi cụm sân"
+                        onchange="location.href='@Url.Action("Maintenance")?facilityId=' + this.value">
+                    @foreach (var f in allFacilities)
+                    {
+                        <option value="@f.Id" selected="@(f.Id == facility.Id)">@f.Name</option>
+                    }
+                </select>
+            }
+        </div>
+        <partial name="_ManageNav" />
+    </div>
+</div>
+
+<div class="container">
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="panel sticky-side">
+                <div class="panel-header"><h5 class="panel-title"><i class="bi bi-tools"></i> Tạo lịch bảo trì</h5></div>
+                <div class="panel-body">
+                    @if (!facility.Courts.Any())
+                    {
+                        <div class="text-muted small">Cụm sân chưa có sân con nào.</div>
+                    }
+                    else
+                    {
+                        <form asp-action="AddMaintenance" method="post">
+                            <input type="hidden" name="facilityId" value="@facility.Id" />
+                            <div class="mb-3">
+                                <label class="form-label" for="mCourt">Sân con</label>
+                                <select name="courtId" id="mCourt" class="form-select" required>
+                                    @foreach (var c in facility.Courts.OrderBy(c => c.Name))
+                                    {
+                                        <option value="@c.Id" selected="@(c.Id == selectedCourtId)">@c.Name@(c.IsActive ? "" : " (đang tạm ngưng)")</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-7"><label class="form-label" for="mStartDate">Từ ngày</label><input type="date" name="startDate" id="mStartDate" class="form-control" value="@defaultStart.ToString("yyyy-MM-dd")" required /></div>
+                                <div class="col-5"><label class="form-label" for="mStartTime">Giờ</label><input type="time" name="startTime" id="mStartTime" class="form-control" value="@defaultStart.ToString("HH:mm")" required /></div>
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-7"><label class="form-label" for="mEndDate">Đến ngày</label><input type="date" name="endDate" id="mEndDate" class="form-control" value="@defaultEnd.ToString("yyyy-MM-dd")" required /></div>
+                                <div class="col-5"><label class="form-label" for="mEndTime">Giờ</label><input type="time" name="endTime" id="mEndTime" class="form-control" value="@defaultEnd.ToString("HH:mm")" required /></div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-1 mb-3">
+                                <button type="button" class="btn btn-light btn-sm" data-preset="2h">2 tiếng tới</button>
+                                <button type="button" class="btn btn-light btn-sm" data-preset="today">Hết hôm nay</button>
+                                <button type="button" class="btn btn-light btn-sm" data-preset="tomorrow">Cả ngày mai</button>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="mReason">Nội dung bảo trì</label>
+                                <input type="text" name="reason" id="mReason" class="form-control" maxlength="300" placeholder="VD: Thay cỏ, sửa đèn, sơn lại vạch sân" />
+                            </div>
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" name="autoTransfer" value="true" id="mAuto" checked />
+                                <label class="form-check-label" for="mAuto">Tự động chuyển các đơn bị trùng sang sân con khác còn trống</label>
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100"><i class="bi bi-tools me-1"></i>Lưu lịch bảo trì</button>
+                            <div class="small text-muted mt-2">Khách có đơn bị chuyển sân sẽ nhận thông báo. Đơn không tìm được sân trống sẽ hiện ở mục bên cạnh để bạn xử lý.</div>
+                        </form>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            @if (conflicts.Any())
+            {
+                <div class="panel mb-4" style="border-color:#fca5a5;">
+                    <div class="panel-header">
+                        <h5 class="panel-title text-danger"><i class="bi bi-exclamation-triangle"></i> Đơn trùng lịch bảo trì (@conflicts.Count)</h5>
+                    </div>
+                    <div class="panel-body">
+                        @foreach (var (m, b, free) in conflicts)
+                        {
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 border-bottom">
+                                <div class="small min-w-0">
+                                    <div><strong class="text-ink">#BK-@b.Id</strong> · @(b.CustomerName ?? "Khách") · @b.Court?.Name</div>
+                                    <div class="text-muted">@b.BookingDate.ToString("dd/MM/yyyy") @Hm(b.StartTime)–@Hm(b.EndTime)</div>
+                                </div>
+                                @if (free.Any())
+                                {
+                                    <form asp-action="TransferBooking" method="post" class="d-flex gap-1 m-0">
+                                        <input type="hidden" name="bookingId" value="@b.Id" />
+                                        <input type="hidden" name="returnAction" value="Maintenance" />
+                                        <input type="hidden" name="facilityId" value="@facility.Id" />
+                                        <input type="hidden" name="reason" value="@(m.Court?.Name) bảo trì" />
+                                        <select name="targetCourtId" class="form-select form-select-sm" aria-label="Sân chuyển tới">
+                                            @foreach (var c in free)
+                                            {
+                                                <option value="@c.Id">@c.Name</option>
+                                            }
+                                        </select>
+                                        <button type="submit" class="btn btn-primary btn-sm text-nowrap"><i class="bi bi-arrow-left-right me-1"></i>Chuyển</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span class="small text-danger">Không còn sân trống cùng giờ — hãy liên hệ khách / hủy đơn ở <a asp-action="Bookings" asp-route-q="@b.Id">Đơn đặt sân</a>.</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <div class="panel mb-4">
+                <div class="panel-header">
+                    <h5 class="panel-title"><i class="bi bi-calendar-event"></i> Đang và sắp bảo trì</h5>
+                    <span class="small text-muted">@current.Count lịch</span>
+                </div>
+                @if (!current.Any())
+                {
+                    <div class="panel-body text-muted small">Chưa có lịch bảo trì nào sắp tới. Tất cả sân con đang nhận đặt bình thường.</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table align-middle mb-0">
+                            <thead><tr><th>Sân</th><th>Thời gian</th><th>Nội dung</th><th class="text-end"></th></tr></thead>
+                            <tbody>
+                                @foreach (var m in current)
+                                {
+                                    var ongoing = m.StartAt <= now;
+                                    <tr>
+                                        <td class="fw-semibold text-ink text-nowrap">@m.Court?.Name</td>
+                                        <td class="small">
+                                            @DACN.Services.BookingRules.MaintenanceText(m)
+                                            @if (ongoing)
+                                            {
+                                                <span class="badge-soft warning ms-1"><i class="bi bi-tools"></i> Đang bảo trì</span>
+                                            }
+                                        </td>
+                                        <td class="small text-muted">@(m.Reason ?? "—")</td>
+                                        <td class="text-end">
+                                            <form asp-action="DeleteMaintenance" method="post" class="m-0" onsubmit="return confirm('@(ongoing ? "Kết thúc bảo trì ngay để sân nhận đặt trở lại?" : "Xóa lịch bảo trì này?")');">
+                                                <input type="hidden" name="maintenanceId" value="@m.Id" />
+                                                <input type="hidden" name="facilityId" value="@facility.Id" />
+                                                <button type="submit" class="btn btn-light btn-sm text-nowrap">@(ongoing ? "Kết thúc sớm" : "Xóa")</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+
+            @if (past.Any())
+            {
+                <div class="panel">
+                    <div class="panel-header"><h5 class="panel-title"><i class="bi bi-clock-history"></i> Đã bảo trì gần đây</h5></div>
+                    <div class="table-wrap">
+                        <table class="table mb-0">
+                            <tbody>
+                                @foreach (var m in past)
+                                {
+                                    <tr class="small text-muted">
+                                        <td class="text-nowrap">@m.Court?.Name</td>
+                                        <td>@DACN.Services.BookingRules.MaintenanceText(m)</td>
+                                        <td>@(m.Reason ?? "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            const pad = n => String(n).padStart(2, '0');
+            const d2s = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+            const t2s = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+            function set(s, e) {
+                document.getElementById('mStartDate').value = d2s(s);
+                document.getElementById('mStartTime').value = t2s(s);
+                document.getElementById('mEndDate').value = d2s(e);
+                document.getElementById('mEndTime').value = t2s(e);
+            }
+            document.querySelectorAll('[data-preset]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    const now = new Date();
+                    if (btn.dataset.preset === '2h') {
+                        const s = new Date(now); s.setMinutes(0, 0, 0); s.setHours(s.getHours() + 1);
+                        set(s, new Date(s.getTime() + 2 * 3600 * 1000));
+                    } else if (btn.dataset.preset === 'today') {
+                        const e = new Date(now); e.setDate(e.getDate() + 1); e.setHours(0, 0, 0, 0);
+                        set(now, e);
+                    } else {
+                        const s = new Date(now); s.setDate(s.getDate() + 1); s.setHours(0, 0, 0, 0);
+                        set(s, new Date(s.getTime() + 24 * 3600 * 1000));
+                    }
+                });
+            });
+        })();
+    </script>
+}

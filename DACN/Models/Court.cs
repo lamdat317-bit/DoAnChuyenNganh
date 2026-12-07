@@ -31,5 +31,6 @@ namespace DACN.Models
         // Navigation Properties
         public virtual ICollection<TimeSlot> TimeSlots { get; set; } = new List<TimeSlot>();
         public virtual ICollection<Booking> Bookings { get; set; } = new List<Booking>();
+        public virtual ICollection<CourtMaintenance> Maintenances { get; set; } = new List<CourtMaintenance>();
     }
 }

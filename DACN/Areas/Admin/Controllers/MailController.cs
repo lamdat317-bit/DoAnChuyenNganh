@@ -8,9 +8,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace DACN.Areas.Admin.Controllers
 {
-    /// <summary>Admin cấu hình máy chủ gửi email thật (Gmail SMTP...) và gửi thư thử.</summary>
+    /// <summary>
+    /// Trang cấu hình máy chủ gửi email thật (Gmail SMTP...) và gửi thư thử.
+    /// ĐANG TẮT trên web theo yêu cầu: cấu hình SMTP nằm trong code (mục "Smtp" của smtp.local.json / appsettings.json).
+    /// Muốn bật lại trang này thì bỏ [NonController] và thêm lại link ở _ManageNav.
+    /// </summary>
+    [NonController]
     [Area("Admin")]
-    [Authorize(Roles = AppRoles.Admin)]
+    [Authorize(Roles = AppRoles.Owner)]
     public class MailController : Controller
     {
         private readonly SmtpSettingsStore _store;
@@ -83,7 +88,7 @@ namespace DACN.Areas.Admin.Controllers
                 var body = $@"<div style=""font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;border:1px solid #e5e9f0;border-radius:12px;overflow:hidden"">
 <div style=""background:#16a34a;color:#fff;padding:16px 20px;font-weight:700;font-size:18px"">DatSan247</div>
 <div style=""padding:20px;color:#0f172a""><p><strong>Kết nối email thành công!</strong></p>
-<p>Đây là thư thử từ trang Quản trị → Cấu hình email. Từ giờ hệ thống sẽ gửi email thật: đặt lại mật khẩu, xác nhận thanh toán, hoàn tiền, nhắc lịch chơi...</p>
+<p>Đây là thư thử từ trang Hệ thống → Cấu hình email. Từ giờ hệ thống sẽ gửi email thật: đặt lại mật khẩu, xác nhận thanh toán, hoàn tiền, nhắc lịch chơi...</p>
 <p style=""color:#64748b;font-size:13px"">Máy chủ: {System.Net.WebUtility.HtmlEncode(model.Host)}:{model.Port} · Người gửi: {System.Net.WebUtility.HtmlEncode(model.FromAddress)}</p></div></div>";
 
                 var sent = await _email.SendAsync(to, "DatSan247 · Thư thử cấu hình email", body);

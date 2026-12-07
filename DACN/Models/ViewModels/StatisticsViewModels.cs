@@ -48,7 +48,7 @@ namespace DACN.Models.ViewModels
     {
         public int TotalUsers { get; set; }
         public int TotalCustomers { get; set; }
-        public int TotalOwners { get; set; }
+        public int TotalManagers { get; set; }
         public int TotalFacilities { get; set; }
         public int TotalCourts { get; set; }
         public int TotalBookings { get; set; }

@@ -20,7 +20,6 @@ namespace DACN.Repositories
         private IRepository<FacilityService>? _facilityServiceRepository;
         private IRepository<BookingServiceDetail>? _bookingServiceDetailRepository;
         private IRepository<CustomerProfile>? _customerProfileRepository;
-        private IRepository<NotificationConfig>? _notificationConfigRepository;
         private IRepository<MatchPost>? _matchPostRepository;
         private IRepository<MatchJoinRequest>? _matchJoinRequestRepository;
 
@@ -57,9 +56,6 @@ namespace DACN.Repositories
 
         public IRepository<CustomerProfile> CustomerProfiles =>
             _customerProfileRepository ??= new Repository<CustomerProfile>(_context);
-
-        public IRepository<NotificationConfig> NotificationConfigs =>
-            _notificationConfigRepository ??= new Repository<NotificationConfig>(_context);
 
         public IRepository<MatchPost> MatchPosts =>
             _matchPostRepository ??= new Repository<MatchPost>(_context);

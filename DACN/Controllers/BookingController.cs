@@ -35,21 +35,31 @@ namespace DACN.Controllers
 
         private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
 
-        /// <summary>Cụm sân chưa được duyệt chỉ chủ sân đó và Admin xem được.</summary>
-        private bool CanViewFacility(Facility? facility)
+        /// <summary>Cụm sân đang ẩn (chưa duyệt / bị từ chối) chỉ Chủ sân và Quản lý sân phụ trách xem được.</summary>
+        private async Task<bool> CanViewFacilityAsync(Facility? facility)
             => facility != null && (facility.ApprovalStatus == FacilityApprovalStatus.Approved
-                || User.IsInRole(AppRoles.Admin)
-                || facility.OwnerId == CurrentUserId);
+                || await IsStaffOfFacilityAsync(facility.Id));
+
+        /// <summary>Chủ sân (mọi cụm sân) hoặc Quản lý sân được giao cụm sân này.</summary>
+        private async Task<bool> IsStaffOfFacilityAsync(int facilityId)
+        {
+            if (User.IsInRole(AppRoles.Owner)) return true;
+            if (!User.IsInRole(AppRoles.Manager)) return false;
+            var userId = CurrentUserId;
+            return await _unitOfWork.Context.FacilityStaffs.AnyAsync(s => s.FacilityId == facilityId && s.UserId == userId);
+        }
 
         /// <summary>
-        /// Chỉ khách đặt đơn, chủ cụm sân chứa đơn đó, hoặc Admin mới được xem / thanh toán đơn.
+        /// Chỉ khách đặt đơn, Chủ sân, hoặc Quản lý sân phụ trách cụm sân chứa đơn mới được xem / thanh toán đơn.
         /// </summary>
         private async Task<bool> CanAccessBookingAsync(int bookingId)
         {
-            if (User.IsInRole(AppRoles.Admin)) return true;
+            if (User.IsInRole(AppRoles.Owner)) return true;
             var userId = CurrentUserId;
+            var isManager = User.IsInRole(AppRoles.Manager);
             return await _unitOfWork.Bookings.Query().AnyAsync(b => b.Id == bookingId
-                && (b.CustomerId == userId || (b.Court != null && b.Court.Facility != null && b.Court.Facility.OwnerId == userId)));
+                && (b.CustomerId == userId
+                    || (isManager && b.Court != null && b.Court.Facility != null && b.Court.Facility.Staff.Any(s => s.UserId == userId))));
         }
 
         // Trả ảnh biên lai từ SQL — chỉ người đặt, chủ sân hoặc Admin xem được
@@ -150,7 +160,7 @@ namespace DACN.Controllers
         {
             var uid = CurrentUserId;
             var facility = await _unitOfWork.Facilities.Query().FirstOrDefaultAsync(f => f.Id == facilityId);
-            if (!CanViewFacility(facility)) return NotFound();
+            if (!await CanViewFacilityAsync(facility)) return NotFound();
 
             var db = _unitOfWork.Context;
             var existing = await db.FavoriteFacilities.FirstOrDefaultAsync(f => f.UserId == uid && f.FacilityId == facilityId);
@@ -213,7 +223,7 @@ namespace DACN.Controllers
                 }
 
                 var facilityOfCourt = await _unitOfWork.Courts.Query().Where(c => c.Id == courtId).Select(c => c.Facility).FirstOrDefaultAsync();
-                if (!CanViewFacility(facilityOfCourt))
+                if (!await CanViewFacilityAsync(facilityOfCourt))
                 {
                     TempData["ErrorMessage"] = "Sân không tồn tại hoặc chưa được duyệt.";
                     return RedirectToAction(nameof(Index));
@@ -264,25 +274,66 @@ namespace DACN.Controllers
                 dto.CustomerPhone = userObj?.PhoneNumber ?? "Chưa cung cấp";
             }
 
-            // Kiểm tra các thông tin đặt sân bắt buộc
-            if (dto.CourtId <= 0)
-            {
-                TempData["ErrorMessage"] = "Vui lòng chọn sân thi đấu hợp lệ.";
-                return RedirectToAction(nameof(Index));
-            }
-
             if (dto.BookingDate == default)
             {
                 dto.BookingDate = DateOnly.FromDateTime(DateTime.Today);
             }
 
-            if (!hasTimes || dto.StartTime >= dto.EndTime)
+            // Đặt nhiều sân con 1 lần: mỗi sân gửi lên 1 bộ (itemCourtId, itemStart, itemEnd)
+            var itemCourtIds = Request.Form["itemCourtId"];
+            var itemStarts = Request.Form["itemStart"];
+            var itemEnds = Request.Form["itemEnd"];
+            var items = new List<BookingDto>();
+            if (itemCourtIds.Count > 0)
             {
-                TempData["ErrorMessage"] = "Vui lòng nhấp chọn một khung giờ trống trước khi bấm Giữ Chỗ.";
-                return RedirectToAction(nameof(Matrix), new { courtId = dto.CourtId, date = dto.BookingDate.ToString("yyyy-MM-dd") });
+                if (itemStarts.Count != itemCourtIds.Count || itemEnds.Count != itemCourtIds.Count)
+                {
+                    TempData["ErrorMessage"] = "Dữ liệu chọn sân không hợp lệ. Vui lòng chọn lại.";
+                    return RedirectToAction(nameof(Matrix), new { courtId = dto.CourtId, date = dto.BookingDate.ToString("yyyy-MM-dd") });
+                }
+                for (int i = 0; i < itemCourtIds.Count; i++)
+                {
+                    if (!int.TryParse(itemCourtIds[i], out var cid) || cid <= 0
+                        || !BookingRules.TryParseHm(itemStarts[i], out var s) || !BookingRules.TryParseHm(itemEnds[i], out var e) || s >= e)
+                    {
+                        TempData["ErrorMessage"] = "Khung giờ đã chọn không hợp lệ. Vui lòng chọn lại.";
+                        return RedirectToAction(nameof(Matrix), new { courtId = dto.CourtId, date = dto.BookingDate.ToString("yyyy-MM-dd") });
+                    }
+                    items.Add(new BookingDto
+                    {
+                        CourtId = cid,
+                        CustomerId = dto.CustomerId,
+                        CustomerName = dto.CustomerName,
+                        CustomerPhone = dto.CustomerPhone,
+                        BookingDate = dto.BookingDate,
+                        StartTime = s,
+                        EndTime = e,
+                        Note = dto.Note,
+                        SelectedServiceIds = dto.SelectedServiceIds
+                    });
+                }
+                if (dto.CourtId <= 0) dto.CourtId = items[0].CourtId;
+            }
+            else
+            {
+                // Form cũ: 1 sân (CourtId + StartTime + EndTime)
+                if (dto.CourtId <= 0)
+                {
+                    TempData["ErrorMessage"] = "Vui lòng chọn sân thi đấu hợp lệ.";
+                    return RedirectToAction(nameof(Index));
+                }
+
+                if (!hasTimes || dto.StartTime >= dto.EndTime)
+                {
+                    TempData["ErrorMessage"] = "Vui lòng nhấp chọn một khung giờ trống trước khi bấm Giữ Chỗ.";
+                    return RedirectToAction(nameof(Matrix), new { courtId = dto.CourtId, date = dto.BookingDate.ToString("yyyy-MM-dd") });
+                }
+                items.Add(dto);
             }
 
-            var result = await _bookingService.CreateBookingAsync(dto);
+            var result = items.Count == 1
+                ? await _bookingService.CreateBookingAsync(items[0])
+                : await _bookingService.CreateGroupBookingAsync(items);
 
             if (!result.IsSuccess)
             {
@@ -297,7 +348,7 @@ namespace DACN.Controllers
         // 4. Màn hình thanh toán đơn đặt sân
         [Authorize]
         [HttpGet]
-        public async Task<IActionResult> Checkout(int bookingId, [FromServices] IBankService bank)
+        public async Task<IActionResult> Checkout(int bookingId, [FromServices] IBankService bank, [FromServices] IPaymentService payments)
         {
             if (!await CanAccessBookingAsync(bookingId)) return Forbid();
             var booking = await _bookingService.GetBookingByIdAsync(bookingId);
@@ -323,6 +374,8 @@ namespace DACN.Controllers
             // Ví của người xem (chỉ khách đặt đơn mới thanh toán được)
             ViewBag.Wallet = await bank.EnsureAccountAsync(CurrentUserId);
             ViewBag.IsOwnBooking = booking.CustomerId == CurrentUserId && !booking.IsCounterBooking;
+            // Đơn đặt nhiều sân: thanh toán chung 1 lần cho các đơn cùng nhóm còn chờ thanh toán
+            ViewBag.GroupBookings = await payments.GetPayableGroupAsync(booking, booking.CustomerId);
             return View(booking);
         }
 
@@ -383,7 +436,7 @@ namespace DACN.Controllers
             });
         }
 
-        // 5d. Cổng Sao Kê / Quản Lý Ngân Hàng Ảo (Chỉ dành riêng cho Quản Trị Viên Admin)
+        // 5d. Cổng Sao Kê / Quản Lý Ngân Hàng Ảo (Chỉ dành riêng cho Chủ sân)
         [HttpGet]
         public IActionResult VirtualBankLedger()
         {
@@ -406,6 +459,15 @@ namespace DACN.Controllers
                 .Where(p => p.BookingId == booking.Id && p.Status != MatchPostStatus.Cancelled)
                 .Select(p => (int?)p.Id)
                 .FirstOrDefaultAsync();
+
+            // Các vé khác trong cùng lần đặt nhiều sân
+            ViewBag.GroupSiblings = string.IsNullOrEmpty(booking.GroupCode)
+                ? new List<Booking>()
+                : await _unitOfWork.Bookings.Query().AsNoTracking()
+                    .Include(b => b.Court)
+                    .Where(b => b.GroupCode == booking.GroupCode && b.CustomerId == booking.CustomerId && b.Id != booking.Id)
+                    .OrderBy(b => b.Id)
+                    .ToListAsync();
 
             return View(booking);
         }
@@ -485,10 +547,10 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(MyBookings));
             }
 
-            // Chủ sân không được tự đánh giá cụm sân của mình
-            if (booking.Court.Facility?.OwnerId == userId)
+            // Chủ sân / Quản lý sân không được tự đánh giá cụm sân mình vận hành
+            if (booking.Court.Facility != null && (booking.Court.Facility.OwnerId == userId || await IsStaffOfFacilityAsync(booking.Court.FacilityId)))
             {
-                TempData["ErrorMessage"] = "Bạn là chủ cụm sân này nên không thể tự đánh giá.";
+                TempData["ErrorMessage"] = "Bạn đang vận hành cụm sân này nên không thể tự đánh giá.";
                 return RedirectToAction(nameof(MyBookings));
             }
 
@@ -541,7 +603,7 @@ namespace DACN.Controllers
         public async Task<IActionResult> FacilityDetail(int id)
         {
             var facility = await _facilityService.GetFacilityDetailAsync(id);
-            if (facility != null && !CanViewFacility(facility)) facility = null;
+            if (facility != null && !await CanViewFacilityAsync(facility)) facility = null;
             if (facility == null)
             {
                 TempData["ErrorMessage"] = "Không tìm thấy cụm sân được yêu cầu.";
@@ -554,6 +616,15 @@ namespace DACN.Controllers
                 .OrderByDescending(i => i.IsCover).ThenBy(i => i.SortOrder).ThenBy(i => i.Id)
                 .Select(i => i.Id)
                 .ToListAsync();
+
+            // Sân con đang bảo trì ngay lúc này (hiện nhãn trên thẻ sân)
+            var courtIds = facility.Courts.Select(c => c.Id).ToList();
+            var nowLocal = DateTime.Now;
+            ViewBag.MaintenanceNow = (await _unitOfWork.Context.CourtMaintenances.AsNoTracking()
+                    .Where(m => courtIds.Contains(m.CourtId) && m.StartAt <= nowLocal && m.EndAt > nowLocal)
+                    .ToListAsync())
+                .GroupBy(m => m.CourtId)
+                .ToDictionary(g => g.Key, g => g.First());
 
             await TrackRecentViewAsync(facility.Id);
             return View(facility);
@@ -634,18 +705,18 @@ namespace DACN.Controllers
             return Json(new { ok = true });
         }
 
-        /// <summary>Ảnh cụm sân lưu trong SQL. Cụm sân chưa duyệt thì chỉ chủ sân / Admin xem được.</summary>
+        /// <summary>Ảnh cụm sân lưu trong SQL. Cụm sân đang ẩn thì chỉ Chủ sân / Quản lý sân phụ trách xem được.</summary>
         [HttpGet("Booking/FacilityImage/{id:int}")]
         public async Task<IActionResult> FacilityImage(int id)
         {
             var meta = await _unitOfWork.Context.FacilityImages
                 .Where(i => i.Id == id)
-                .Select(i => new { i.Facility!.ApprovalStatus, i.Facility.OwnerId })
+                .Select(i => new { i.Facility!.ApprovalStatus, i.FacilityId })
                 .FirstOrDefaultAsync();
             if (meta == null) return NotFound();
 
             bool isPublic = meta.ApprovalStatus == FacilityApprovalStatus.Approved;
-            if (!isPublic && !User.IsInRole(AppRoles.Admin) && meta.OwnerId != CurrentUserId) return NotFound();
+            if (!isPublic && !await IsStaffOfFacilityAsync(meta.FacilityId)) return NotFound();
 
             var img = await _unitOfWork.Context.FacilityImages
                 .Where(i => i.Id == id)

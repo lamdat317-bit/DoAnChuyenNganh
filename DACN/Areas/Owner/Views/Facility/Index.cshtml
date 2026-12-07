@@ -1,16 +1,23 @@
 ﻿@model List<DACN.Models.Facility>
 @{
     ViewData["Title"] = "Quản lý cụm sân";
-    var isAdmin = User.IsInRole(DACN.Services.AppRoles.Admin);
+    var isOwner = User.IsInRole(DACN.Services.AppRoles.Owner); // Chủ sân: toàn quyền; Quản lý sân: chỉ vận hành
+    var staffByFacility = ViewBag.StaffByFacility as Dictionary<int, List<DACN.Areas.Owner.Controllers.FacilityController.StaffItem>> ?? new();
+    var managerAccounts = ViewBag.ManagerAccounts as List<DACN.Areas.Owner.Controllers.FacilityController.StaffItem> ?? new();
+    var maintenanceByCourt = ViewBag.MaintenanceByCourt as Dictionary<int, DACN.Models.CourtMaintenance> ?? new();
+    var requesterNames = ViewBag.RequesterNames as Dictionary<string, string> ?? new();
+    var nowLocal = DateTime.Now;
+    var pendingCount = Model.Count(f => f.ApprovalStatus == DACN.Models.Enums.FacilityApprovalStatus.Pending);
+    var deletionCount = Model.Count(f => f.DeletionRequestedAt != null);
 }
 
 <div class="page-header">
     <div class="container">
         <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
             <div>
-                <span class="eyebrow">@(isAdmin ? "Quản trị · toàn hệ thống" : "Kênh chủ sân")</span>
-                <h1>Cụm sân của @(isAdmin ? "hệ thống" : "tôi")</h1>
-                <p class="sub">Quản lý sân con, bảng giá theo khung giờ, dịch vụ và lịch đặt.</p>
+                <span class="eyebrow">@(isOwner ? "Kênh chủ sân" : "Kênh quản lý sân")</span>
+                <h1>@(isOwner ? "Cụm sân của tôi" : "Cụm sân được giao")</h1>
+                <p class="sub">@(isOwner ? "Quản lý sân con, bảng giá theo khung giờ, dịch vụ, lịch đặt và người quản lý từng cụm sân." : "Vận hành sân con, bảng giá, dịch vụ và lịch đặt của các cụm sân Chủ sân giao cho bạn. Thêm / xóa cụm sân cần Chủ sân duyệt.")</p>
             </div>
             <div class="d-flex gap-2"><a asp-action="CheckIn" class="btn btn-light"><i class="bi bi-qr-code-scan me-1"></i> Soát vé</a><a asp-action="CreateFacility" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i> Thêm cụm sân</a></div>
         </div>
@@ -23,16 +30,45 @@
         <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble green"><i class="bi bi-buildings"></i></span><div><div class="label">Cụm sân</div><div class="value">@ViewBag.TotalFacilities</div></div></div></div>
         <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble blue"><i class="bi bi-grid-3x3-gap"></i></span><div><div class="label">Sân con</div><div class="value">@ViewBag.TotalCourts</div></div></div></div>
         <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble amber"><i class="bi bi-calendar2-check"></i></span><div><div class="label">Lượt đặt hôm nay</div><div class="value">@ViewBag.TodayBookingsCount</div></div></div></div>
-        <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble orange"><i class="bi bi-cash-stack"></i></span><div><div class="label">Doanh thu hôm nay</div><div class="value">@(((decimal)ViewBag.TodayRevenue).ToString("N0"))<small class="fs-6">đ</small></div></div></div></div>
+        @if (isOwner)
+        {
+            <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble orange"><i class="bi bi-cash-stack"></i></span><div><div class="label">Doanh thu hôm nay</div><div class="value">@(((decimal)ViewBag.TodayRevenue).ToString("N0"))<small class="fs-6">đ</small></div></div></div></div>
+        }
+        else
+        {
+            <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble orange"><i class="bi bi-person-badge"></i></span><div><div class="label">Vai trò</div><div class="value fs-5">Quản lý sân</div></div></div></div>
+        }
     </div>
 
     @if (!Model.Any())
     {
         <div class="panel empty-state">
             <span class="icon-bubble lg green"><i class="bi bi-building-add"></i></span>
-            <h5>Bạn chưa có cụm sân nào</h5>
-            <p>Tạo cụm sân đầu tiên. Hệ thống sẽ tự tạo sẵn một sân con và bảng giá mặc định.</p>
-            <div class="d-flex gap-2"><a asp-action="CheckIn" class="btn btn-light"><i class="bi bi-qr-code-scan me-1"></i> Soát vé</a><a asp-action="CreateFacility" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i> Thêm cụm sân</a></div>
+            @if (isOwner)
+            {
+                <h5>Bạn chưa có cụm sân nào</h5>
+                <p>Tạo cụm sân đầu tiên. Hệ thống sẽ tự tạo sẵn một sân con và bảng giá mặc định.</p>
+                <div class="d-flex gap-2"><a asp-action="CheckIn" class="btn btn-light"><i class="bi bi-qr-code-scan me-1"></i> Soát vé</a><a asp-action="CreateFacility" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i> Thêm cụm sân</a></div>
+            }
+            else
+            {
+                <h5>Bạn chưa được giao cụm sân nào</h5>
+                <p>Hãy liên hệ Chủ sân để được giao cụm sân, hoặc thêm cụm sân mới để Chủ sân duyệt.</p>
+                <a asp-action="CreateFacility" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i> Thêm cụm sân</a>
+            }
+        </div>
+    }
+
+    @if (isOwner && (pendingCount > 0 || deletionCount > 0))
+    {
+        <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2 small">
+            <i class="bi bi-bell"></i>
+            <span>
+                @if (pendingCount > 0) { <strong>@pendingCount cụm sân mới</strong> <span>chờ duyệt</span> }
+                @if (pendingCount > 0 && deletionCount > 0) { <span>·</span> }
+                @if (deletionCount > 0) { <strong>@deletionCount yêu cầu xóa</strong> <span>chờ duyệt</span> }
+            </span>
+            <a asp-area="Admin" asp-controller="Facilities" asp-action="Index" asp-route-status="@(pendingCount > 0 ? "pending" : "deletion")" class="ms-auto fw-semibold">Mở trang Duyệt cụm sân <i class="bi bi-arrow-right"></i></a>
         </div>
     }
 
@@ -47,20 +83,39 @@
                         <span class="badge-soft success"><i class="@(facility.SportType?.IconCss ?? "bi bi-activity")"></i> @facility.SportType?.Name</span>
                         @if (facility.ApprovalStatus == DACN.Models.Enums.FacilityApprovalStatus.Pending)
                         {
-                            <span class="badge-soft warning"><i class="bi bi-hourglass-split"></i> Chờ Admin duyệt</span>
+                            <span class="badge-soft warning"><i class="bi bi-hourglass-split"></i> Chờ Chủ sân duyệt</span>
                         }
                         else if (facility.ApprovalStatus == DACN.Models.Enums.FacilityApprovalStatus.Rejected)
                         {
-                            <span class="badge-soft danger"><i class="bi bi-x-octagon"></i> Bị từ chối</span>
+                            <span class="badge-soft danger"><i class="bi bi-eye-slash"></i> Đang ẩn</span>
+                        }
+                        @if (facility.DeletionRequestedAt != null)
+                        {
+                            <span class="badge-soft danger"><i class="bi bi-trash"></i> Chờ duyệt xóa</span>
                         }
                     </div>
                     @if (facility.ApprovalStatus == DACN.Models.Enums.FacilityApprovalStatus.Rejected && !string.IsNullOrEmpty(facility.ApprovalNote))
                     {
-                        <div class="small text-danger mb-1"><i class="bi bi-info-circle me-1"></i>Lý do: @facility.ApprovalNote — sửa thông tin để gửi duyệt lại.</div>
+                        <div class="small text-danger mb-1"><i class="bi bi-info-circle me-1"></i>Lý do: @facility.ApprovalNote</div>
                     }
                     else if (facility.ApprovalStatus == DACN.Models.Enums.FacilityApprovalStatus.Pending)
                     {
-                        <div class="small text-muted mb-1">Khách chưa thấy cụm sân này. Bạn vẫn có thể thiết lập sân, bảng giá và đặt tại quầy trong lúc chờ duyệt.</div>
+                        <div class="small text-muted mb-1">Khách chưa thấy cụm sân này cho tới khi Chủ sân duyệt. Vẫn có thể thiết lập sân, bảng giá và đặt tại quầy.</div>
+                    }
+                    @if (facility.DeletionRequestedAt != null)
+                    {
+                        var requester = facility.DeletionRequestedById != null && requesterNames.TryGetValue(facility.DeletionRequestedById, out var rn) ? rn : "Quản lý sân";
+                        <div class="small text-danger mb-1 d-flex flex-wrap align-items-center gap-2">
+                            <span><i class="bi bi-trash me-1"></i>@requester yêu cầu xóa lúc @facility.DeletionRequestedAt.Value.ToLocalTime().ToString("HH:mm dd/MM")@(facility.DeletionRequestNote != null ? $" · Lý do: {facility.DeletionRequestNote}" : "")</span>
+                            @if (isOwner)
+                            {
+                                <button type="button" class="btn btn-danger btn-sm py-0" data-bs-toggle="modal" data-bs-target="#deleteFacilityModal" data-id="@facility.Id" data-name="@facility.Name">Đồng ý xóa</button>
+                            }
+                            <form asp-action="CancelDeletionRequest" method="post" class="m-0">
+                                <input type="hidden" name="id" value="@facility.Id" />
+                                <button type="submit" class="btn btn-light btn-sm py-0">@(isOwner ? "Giữ lại" : "Hủy yêu cầu")</button>
+                            </form>
+                        </div>
                     }
                     <div class="small text-muted">
                         <i class="bi bi-geo-alt me-1"></i>@facility.Address
@@ -69,21 +124,61 @@
                 </div>
                 <div class="d-flex flex-wrap gap-2">
                     <a asp-action="ScheduleBoard" asp-route-facilityId="@facility.Id" class="btn btn-primary btn-sm"><i class="bi bi-calendar3-range me-1"></i>Bảng lịch</a>
+                    <a asp-action="Maintenance" asp-route-facilityId="@facility.Id" class="btn btn-light btn-sm"><i class="bi bi-tools me-1"></i>Bảo trì</a>
                     <a asp-action="ManagePhotos" asp-route-facilityId="@facility.Id" class="btn btn-light btn-sm"><i class="bi bi-images me-1"></i>Ảnh sân</a>
                     <a asp-action="ManageServices" asp-route-facilityId="@facility.Id" class="btn btn-light btn-sm"><i class="bi bi-cup-hot me-1"></i>Dịch vụ (@facility.Services.Count)</a>
-                    <a asp-action="Statistics" asp-route-facilityId="@facility.Id" class="btn btn-light btn-sm"><i class="bi bi-graph-up me-1"></i>Thống kê</a>
+                    @if (isOwner)
+                    {
+                        <a asp-action="Statistics" asp-route-facilityId="@facility.Id" class="btn btn-light btn-sm"><i class="bi bi-graph-up me-1"></i>Thống kê</a>
+                    }
                     <div class="dropdown">
                         <button class="btn btn-light btn-sm btn-icon" data-bs-toggle="dropdown" aria-label="Thêm"><i class="bi bi-three-dots"></i></button>
                         <ul class="dropdown-menu dropdown-menu-end">
-                            <li><a class="dropdown-item" asp-action="EditFacility" asp-route-id="@facility.Id"><i class="bi bi-pencil"></i>Sửa thông tin</a></li>
+                            @if (isOwner)
+                            {
+                                <li><a class="dropdown-item" asp-action="EditFacility" asp-route-id="@facility.Id"><i class="bi bi-pencil"></i>Sửa thông tin</a></li>
+                            }
                             <li><a class="dropdown-item" asp-action="ManagePhotos" asp-route-facilityId="@facility.Id"><i class="bi bi-images"></i>Ảnh sân</a></li>
                             <li><a class="dropdown-item" asp-area="" asp-controller="Booking" asp-action="FacilityDetail" asp-route-id="@facility.Id" target="_blank"><i class="bi bi-box-arrow-up-right"></i>Xem trang khách</a></li>
-                            <li><hr class="dropdown-divider" /></li>
-                            <li><button class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteFacilityModal" data-id="@facility.Id" data-name="@facility.Name"><i class="bi bi-trash text-danger"></i>Xóa cụm sân</button></li>
+                            @if (isOwner || facility.DeletionRequestedAt == null)
+                            {
+                                <li><hr class="dropdown-divider" /></li>
+                                <li><button class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteFacilityModal" data-id="@facility.Id" data-name="@facility.Name"><i class="bi bi-trash text-danger"></i>@(isOwner ? "Xóa cụm sân" : "Yêu cầu xóa cụm sân")</button></li>
+                            }
                         </ul>
                     </div>
                 </div>
             </div>
+            @{
+                staffByFacility.TryGetValue(facility.Id, out var staff);
+                staff ??= new();
+            }
+            @if (isOwner)
+            {
+                <div class="px-3 py-2 border-bottom d-flex flex-wrap align-items-center gap-2 small">
+                    <span class="fw-semibold text-muted"><i class="bi bi-person-badge me-1"></i>Quản lý sân:</span>
+                    @if (staff.Count == 0)
+                    {
+                        <span class="text-muted">Chưa giao ai, chỉ Chủ sân vận hành.</span>
+                    }
+                    @foreach (var s in staff)
+                    {
+                        <form asp-action="UnassignManager" method="post" class="m-0" data-confirm-message="Thôi giao @s.FullName quản lý @facility.Name?">
+                            <input type="hidden" name="facilityId" value="@facility.Id" />
+                            <input type="hidden" name="userId" value="@s.UserId" />
+                            <span class="badge-soft info d-inline-flex align-items-center gap-1" title="@s.Email">
+                                @s.FullName
+                                <button type="submit" class="btn btn-link p-0 lh-1 text-reset" aria-label="Thôi giao @s.FullName"><i class="bi bi-x-lg"></i></button>
+                            </span>
+                        </form>
+                    }
+                    @* Luôn cho thêm: giao tài khoản Quản lý sân có sẵn hoặc tạo tài khoản mới (modal dùng chung bên dưới) *@
+                    <button type="button" class="btn btn-soft btn-sm text-nowrap ms-auto" data-bs-toggle="modal" data-bs-target="#addManagerModal"
+                            data-id="@facility.Id" data-name="@facility.Name" data-assigned="@string.Join(",", staff.Select(s => s.UserId))">
+                        <i class="bi bi-person-plus me-1"></i>Thêm quản lý
+                    </button>
+                </div>
+            }
             <div class="panel-body">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <div class="small fw-semibold text-muted">SÂN CON · @activeCount/@facility.Courts.Count đang hoạt động</div>
@@ -96,14 +191,25 @@
                         var priceText = slots.Any()
                             ? (slots.Min(s => s.Price) == slots.Max(s => s.Price) ? $"{slots.Min(s => s.Price):N0}đ" : $"{slots.Min(s => s.Price):N0}–{slots.Max(s => s.Price):N0}đ")
                             : "Chưa có giá";
+                        maintenanceByCourt.TryGetValue(court.Id, out var maint);
+                        var underMaintenance = maint != null && maint.StartAt <= nowLocal;
                         <div class="col-md-6 col-xl-4">
                             <div class="court-row h-100">
-                                <span class="status-dot @(court.IsActive ? "on" : "off")"></span>
+                                <span class="status-dot @(court.IsActive && !underMaintenance ? "on" : "off")"></span>
                                 <div class="flex-grow-1 min-w-0">
                                     <div class="fw-semibold text-ink text-truncate">@court.Name</div>
-                                    <div class="small text-muted">@slots.Count khung giờ · @priceText</div>
+                                    <div class="small text-muted">@(slots.Count > 0 ? $"{slots.Count} khung giờ · {priceText}" : $"Giá mặc định {DACN.Services.BookingRules.DefaultPricePerHour:N0}đ/giờ")</div>
+                                    @if (!court.IsActive)
+                                    {
+                                        <div class="small text-muted"><i class="bi bi-pause-circle me-1"></i>Tạm ngưng nhận đặt</div>
+                                    }
+                                    else if (maint != null)
+                                    {
+                                        <div class="small @(underMaintenance ? "text-danger" : "text-warning")" title="@maint.Reason"><i class="bi bi-tools me-1"></i>@(underMaintenance ? "Đang bảo trì" : "Sắp bảo trì") @DACN.Services.BookingRules.MaintenanceText(maint)</div>
+                                    }
                                 </div>
                                 <a asp-action="ManageTimeSlots" asp-route-courtId="@court.Id" class="btn btn-light btn-sm" title="Bảng giá"><i class="bi bi-tags"></i></a>
+                                <a asp-action="Maintenance" asp-route-facilityId="@facility.Id" asp-route-courtId="@court.Id" class="btn btn-light btn-sm" title="Lịch bảo trì sân"><i class="bi bi-tools"></i></a>
                                 <form asp-action="ToggleCourtStatus" method="post" class="m-0">
                                     <input type="hidden" name="courtId" value="@court.Id" />
                                     <button type="submit" class="btn btn-light btn-sm" title="@(court.IsActive ? "Tạm ngưng sân" : "Mở lại sân")">
@@ -143,6 +249,69 @@
     </div>
 </div>
 
+@if (isOwner)
+{
+    <!-- Thêm Quản lý sân cho 1 cụm sân (dùng chung): giao người có sẵn hoặc tạo tài khoản mới -->
+    <div class="modal fade" id="addManagerModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Thêm Quản lý sân · <span id="addManagerFacilityName" class="text-success"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="assignExistingBlock">
+                        <form asp-action="AssignManager" method="post">
+                            <input type="hidden" name="facilityId" id="assignManagerFacilityId" />
+                            <label class="form-label fw-semibold" for="assignManagerSelect">Giao tài khoản Quản lý sân đã có</label>
+                            <div class="d-flex gap-2">
+                                <select name="userId" id="assignManagerSelect" class="form-select" required>
+                                    <option value="">Chọn Quản lý sân…</option>
+                                    @foreach (var m in managerAccounts)
+                                    {
+                                        <option value="@m.UserId">@m.FullName (@m.Email)</option>
+                                    }
+                                </select>
+                                <button type="submit" class="btn btn-primary text-nowrap"><i class="bi bi-plus-lg me-1"></i>Giao</button>
+                            </div>
+                        </form>
+                        <div class="d-flex align-items-center gap-2 text-muted small my-3"><hr class="flex-grow-1 m-0" />hoặc<hr class="flex-grow-1 m-0" /></div>
+                    </div>
+                    <div id="noExistingManagerNote" class="alert alert-info small py-2">
+                        <i class="bi bi-info-circle me-1"></i>Chưa có tài khoản Quản lý sân nào khác để giao. Tạo tài khoản mới bên dưới.
+                    </div>
+
+                    <form asp-area="Admin" asp-controller="User" asp-action="CreateManager" method="post">
+                        <input type="hidden" name="Role" value="FacilityManager" />
+                        <input type="hidden" name="FacilityIds" id="createManagerFacilityId" />
+                        <input type="hidden" name="returnUrl" value="@Url.Action("Index")" />
+                        <div class="form-label fw-semibold">Tạo tài khoản Quản lý sân mới</div>
+                        <div class="row g-2">
+                            <div class="col-12">
+                                <input type="text" name="FullName" class="form-control" placeholder="Họ và tên" maxlength="100" required aria-label="Họ và tên" />
+                            </div>
+                            <div class="col-sm-7">
+                                <input type="email" name="Email" class="form-control" placeholder="Email đăng nhập" required autocomplete="off" aria-label="Email đăng nhập" />
+                            </div>
+                            <div class="col-sm-5">
+                                <input type="tel" name="PhoneNumber" class="form-control" placeholder="Số điện thoại" required aria-label="Số điện thoại" />
+                            </div>
+                            <div class="col-12">
+                                <input type="password" name="Password" class="form-control" placeholder="Mật khẩu khởi tạo (tối thiểu 6 ký tự)" minlength="6" required autocomplete="new-password" aria-label="Mật khẩu khởi tạo" />
+                            </div>
+                        </div>
+                        <div class="form-text">Người này đăng nhập bằng email và mật khẩu trên, và được giao ngay cụm sân này.</div>
+                        <div class="d-flex justify-content-end gap-2 mt-3">
+                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+                            <button type="submit" class="btn btn-primary"><i class="bi bi-person-plus me-1"></i>Tạo và giao</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 <!-- Delete facility modal (dùng chung) -->
 <div class="modal fade" id="deleteFacilityModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -151,12 +320,21 @@
                 <input type="hidden" name="id" id="deleteFacilityId" />
                 <div class="modal-body p-4 text-center">
                     <span class="icon-bubble lg red mb-3"><i class="bi bi-exclamation-triangle"></i></span>
-                    <h5 class="fw-bold">Xóa cụm sân <span id="deleteFacilityName"></span>?</h5>
-                    <p class="small text-muted mb-0">Chỉ xóa được khi cụm sân chưa từng có đơn đặt. Nếu đã có lịch sử, hãy tạm ngưng các sân con thay vì xóa.</p>
+                    @if (isOwner)
+                    {
+                        <h5 class="fw-bold">Xóa cụm sân <span id="deleteFacilityName"></span>?</h5>
+                        <p class="small text-muted mb-0">Chỉ xóa được khi cụm sân chưa từng có đơn đặt. Nếu đã có lịch sử, hãy tạm ngưng các sân con thay vì xóa.</p>
+                    }
+                    else
+                    {
+                        <h5 class="fw-bold">Yêu cầu xóa cụm sân <span id="deleteFacilityName"></span>?</h5>
+                        <p class="small text-muted">Yêu cầu được gửi cho Chủ sân. Cụm sân chỉ bị xóa khi Chủ sân đồng ý, và chỉ xóa được khi chưa từng có đơn đặt.</p>
+                        <textarea name="reason" class="form-control text-start" rows="2" maxlength="500" placeholder="Lý do (không bắt buộc), vd: tạo nhầm, trùng cụm sân khác..." aria-label="Lý do xóa"></textarea>
+                    }
                 </div>
                 <div class="modal-footer justify-content-center">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn btn-danger">Xóa vĩnh viễn</button>
+                    <button type="submit" class="btn btn-danger">@(isOwner ? "Xóa vĩnh viễn" : "Gửi yêu cầu xóa")</button>
                 </div>
             </form>
         </div>
@@ -170,7 +348,26 @@
             document.getElementById('addCourtFacilityName').textContent = e.relatedTarget.dataset.name;
         });
         document.getElementById('addCourtModal').addEventListener('shown.bs.modal', function () { document.getElementById('newCourtName').focus(); });
-        document.getElementById('deleteFacilityModal').addEventListener('show.bs.modal', function (e) {
+        // Thêm Quản lý sân: chỉ hiện những người chưa phụ trách cụm sân này
+        document.getElementById('addManagerModal')?.addEventListener('show.bs.modal', function (e) {
+            const d = e.relatedTarget.dataset;
+            const assigned = (d.assigned || '').split(',').filter(Boolean);
+            document.getElementById('addManagerFacilityName').textContent = d.name;
+            document.getElementById('assignManagerFacilityId').value = d.id;
+            document.getElementById('createManagerFacilityId').value = d.id;
+            const select = document.getElementById('assignManagerSelect');
+            select.value = '';
+            let available = 0;
+            for (const opt of select.options) {
+                if (!opt.value) continue;
+                const taken = assigned.includes(opt.value);
+                opt.hidden = opt.disabled = taken;
+                if (!taken) available++;
+            }
+            document.getElementById('assignExistingBlock').classList.toggle('d-none', available === 0);
+            document.getElementById('noExistingManagerNote').classList.toggle('d-none', available > 0);
+        });
+        document.getElementById('deleteFacilityModal')?.addEventListener('show.bs.modal', function (e) {
             document.getElementById('deleteFacilityId').value = e.relatedTarget.dataset.id;
             document.getElementById('deleteFacilityName').textContent = e.relatedTarget.dataset.name;
         });

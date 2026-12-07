@@ -239,6 +239,10 @@ namespace DACN.Migrations
                     b.Property<TimeSpan>("EndTime")
                         .HasColumnType("time");
 
+                    b.Property<string>("GroupCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<bool>("IsCounterBooking")
                         .HasColumnType("bit");
 
@@ -295,6 +299,10 @@ namespace DACN.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("TransferNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CheckInCode")
@@ -302,6 +310,9 @@ namespace DACN.Migrations
                         .HasFilter("[CheckInCode] IS NOT NULL");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("GroupCode")
+                        .HasFilter("[GroupCode] IS NOT NULL");
 
                     b.HasIndex("Status");
 
@@ -411,6 +422,44 @@ namespace DACN.Migrations
                     b.ToTable("Courts");
                 });
 
+            modelBuilder.Entity("DACN.Models.CourtMaintenance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CourtId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("EndAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime>("StartAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourtId", "StartAt", "EndAt");
+
+                    b.ToTable("CourtMaintenances", t =>
+                        {
+                            t.HasCheckConstraint("CK_CourtMaintenances_Range", "[EndAt] > [StartAt]");
+                        });
+                });
+
             modelBuilder.Entity("DACN.Models.CustomerProfile", b =>
                 {
                     b.Property<int>("Id")
@@ -509,6 +558,17 @@ namespace DACN.Migrations
 
                     b.Property<TimeSpan>("ClosingTime")
                         .HasColumnType("time");
+
+                    b.Property<string>("DeletionRequestNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("DeletionRequestedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeletionRequestedById")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<string>("Description")
                         .HasMaxLength(2000)
@@ -625,6 +685,24 @@ namespace DACN.Migrations
                     b.HasIndex("FacilityId");
 
                     b.ToTable("FacilityServices");
+                });
+
+            modelBuilder.Entity("DACN.Models.FacilityStaff", b =>
+                {
+                    b.Property<int>("FacilityId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("FacilityId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("FacilityStaffs");
                 });
 
             modelBuilder.Entity("DACN.Models.FavoriteFacility", b =>
@@ -853,40 +931,6 @@ namespace DACN.Migrations
                     b.HasIndex("UserId", "IsRead");
 
                     b.ToTable("Notifications");
-                });
-
-            modelBuilder.Entity("DACN.Models.NotificationConfig", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<int>("FacilityId")
-                        .HasColumnType("int");
-
-                    b.Property<bool>("NotifyOnNewBooking")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("TelegramBotToken")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("TelegramChatId")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("ZaloOaToken")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("FacilityId")
-                        .IsUnique();
-
-                    b.ToTable("NotificationConfigs");
                 });
 
             modelBuilder.Entity("DACN.Models.RecentlyViewedFacility", b =>
@@ -1246,6 +1290,17 @@ namespace DACN.Migrations
                     b.Navigation("Facility");
                 });
 
+            modelBuilder.Entity("DACN.Models.CourtMaintenance", b =>
+                {
+                    b.HasOne("DACN.Models.Court", "Court")
+                        .WithMany("Maintenances")
+                        .HasForeignKey("CourtId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Court");
+                });
+
             modelBuilder.Entity("DACN.Models.CustomerProfile", b =>
                 {
                     b.HasOne("DACN.Models.ApplicationUser", "Customer")
@@ -1303,6 +1358,25 @@ namespace DACN.Migrations
                         .IsRequired();
 
                     b.Navigation("Facility");
+                });
+
+            modelBuilder.Entity("DACN.Models.FacilityStaff", b =>
+                {
+                    b.HasOne("DACN.Models.Facility", "Facility")
+                        .WithMany("Staff")
+                        .HasForeignKey("FacilityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DACN.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Facility");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("DACN.Models.FavoriteFacility", b =>
@@ -1385,17 +1459,6 @@ namespace DACN.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("DACN.Models.NotificationConfig", b =>
-                {
-                    b.HasOne("DACN.Models.Facility", "Facility")
-                        .WithOne("NotificationConfig")
-                        .HasForeignKey("DACN.Models.NotificationConfig", "FacilityId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Facility");
                 });
 
             modelBuilder.Entity("DACN.Models.RecentlyViewedFacility", b =>
@@ -1529,6 +1592,8 @@ namespace DACN.Migrations
                 {
                     b.Navigation("Bookings");
 
+                    b.Navigation("Maintenances");
+
                     b.Navigation("TimeSlots");
                 });
 
@@ -1536,11 +1601,11 @@ namespace DACN.Migrations
                 {
                     b.Navigation("Courts");
 
-                    b.Navigation("NotificationConfig");
-
                     b.Navigation("Reviews");
 
                     b.Navigation("Services");
+
+                    b.Navigation("Staff");
                 });
 
             modelBuilder.Entity("DACN.Models.FacilityService", b =>

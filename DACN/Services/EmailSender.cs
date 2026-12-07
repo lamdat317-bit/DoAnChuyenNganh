@@ -11,7 +11,7 @@ namespace DACN.Services
 {
     public interface IAppEmailSender
     {
-        /// <summary>True khi cấu hình SMTP đã đủ để gửi (Quản trị → Cấu hình email, hoặc mục "Smtp" trong appsettings.json).</summary>
+        /// <summary>True khi cấu hình SMTP đã đủ để gửi (mục "Smtp" trong smtp.local.json hoặc appsettings.json).</summary>
         bool IsConfigured { get; }
 
         /// <summary>Lỗi của lần gửi gần nhất (tiếng Việt, kèm chi tiết gốc); null nếu gửi thành công.</summary>
@@ -23,8 +23,8 @@ namespace DACN.Services
 
     /// <summary>
     /// Gửi email thật qua SMTP (vd Gmail: smtp.gmail.com, cổng 587, dùng "Mật khẩu ứng dụng").
-    /// Admin cấu hình tại Quản trị → Cấu hình email (lưu vào smtp.local.json, không đẩy lên Git).
-    /// Chưa cấu hình thì email chỉ được lưu lại trong bảng EmailMessages (Admin xem tại Quản trị → Hộp thư).
+    /// Cấu hình trong code: mục "Smtp" của smtp.local.json (không đẩy lên Git) hoặc appsettings.json / biến môi trường Smtp__*.
+    /// Mọi email đều được ghi vào bảng EmailMessages; chưa cấu hình thì chỉ ghi lại, không gửi.
     /// </summary>
     public class SmtpEmailSender : IAppEmailSender
     {
@@ -39,7 +39,7 @@ namespace DACN.Services
             _logger = logger;
         }
 
-        // Đọc lại mỗi lần để nhận ngay cấu hình Admin vừa lưu
+        // Đọc lại mỗi lần để nhận ngay thay đổi trong smtp.local.json (file được nạp với reloadOnChange)
         private SmtpSettings Settings => SmtpSettings.FromConfiguration(_config);
 
         // Có máy chủ nhưng thiếu mật khẩu / sai cổng... thì chưa tính là gửi được

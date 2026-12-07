@@ -16,6 +16,13 @@
     </div>
 </div>
 
+@if (!User.IsInRole(DACN.Services.AppRoles.Owner))
+{
+    <div class="container" style="max-width: 900px;">
+        <div class="alert alert-info small"><i class="bi bi-hourglass-split me-1"></i>Cụm sân bạn thêm sẽ <strong>chờ Chủ sân duyệt</strong> mới hiển thị cho khách. Trong lúc chờ bạn vẫn thiết lập được sân con, bảng giá và dịch vụ.</div>
+    </div>
+}
+
 <div class="container" style="max-width: 900px;">
     <form asp-action="CreateFacility" method="post" enctype="multipart/form-data">
         <div asp-validation-summary="ModelOnly" class="alert alert-danger small" role="alert"></div>

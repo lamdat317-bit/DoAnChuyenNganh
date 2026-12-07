@@ -18,7 +18,6 @@ namespace DACN.Repositories
         IRepository<FacilityService> FacilityServices { get; }
         IRepository<BookingServiceDetail> BookingServiceDetails { get; }
         IRepository<CustomerProfile> CustomerProfiles { get; }
-        IRepository<NotificationConfig> NotificationConfigs { get; }
         IRepository<MatchPost> MatchPosts { get; }
         IRepository<MatchJoinRequest> MatchJoinRequests { get; }
         IRepository<Review> Reviews { get; }

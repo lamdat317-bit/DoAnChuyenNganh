@@ -23,6 +23,15 @@ namespace DACN.Services
         Task<BookingResult> CreateCounterBookingAsync(BookingDto dto, decimal? totalAmountOverride, bool isPaid);
 
         /// <summary>
+        /// Khách đặt nhiều sân con của cùng 1 cụm sân trong 1 lần (tất cả hoặc không đơn nào).
+        /// Các đơn dùng chung mã nhóm để giữ chỗ và thanh toán 1 lần.
+        /// </summary>
+        Task<BookingResult> CreateGroupBookingAsync(List<BookingDto> items);
+
+        /// <summary>Chủ sân đặt tại quầy nhiều sân con cùng lúc (giá riêng, nếu có, tính cho mỗi sân).</summary>
+        Task<BookingResult> CreateCounterGroupBookingAsync(List<BookingDto> items, decimal? pricePerCourtOverride, bool isPaid);
+
+        /// <summary>
         /// Lấy ma trận khung giờ còn trống / đã đặt của 1 sân con trong ngày được chọn (dành cho Customer).
         /// </summary>
         Task<CourtScheduleMatrixViewModel> GetCourtScheduleMatrixAsync(int courtId, DateOnly date);
