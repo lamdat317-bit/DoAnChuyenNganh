@@ -1,0 +1,254 @@
+@model DACN.Areas.Owner.Controllers.MessagesController.MessagesViewModel
+@using DACN.Services
+@{
+    ViewData["Title"] = "Tin nhắn";
+    var isOwner = User.IsInRole(AppRoles.Owner);
+    var partnerLabel = isOwner ? "Quản lý sân" : "Chủ sân";
+    var sel = Model.Selected;
+    string When(DateTime? utc)
+    {
+        if (utc == null) return "";
+        var l = utc.Value.ToLocalTime();
+        return l.Date == DateTime.Today ? l.ToString("HH:mm") : l.ToString("dd/MM");
+    }
+    string? lastDay = null;
+    var lastMineId = Model.Messages.Where(m => m.SenderId == Model.MeId).Select(m => m.Id).DefaultIfEmpty(0).Max();
+}
+
+<div class="page-header">
+    <div class="container">
+        <div>
+            <span class="eyebrow">@(isOwner ? "Kênh chủ sân" : "Kênh quản lý sân")</span>
+            <h1>Tin nhắn</h1>
+            <p class="sub">@(isOwner ? "Nhắn việc, dặn dò và trao đổi với các Quản lý sân." : "Trao đổi với Chủ sân về vận hành cụm sân bạn phụ trách.")</p>
+        </div>
+        <partial name="_ManageNav" />
+    </div>
+</div>
+
+<div class="container">
+    <div class="panel chat-shell @(sel != null ? "has-selected" : "")" id="chatShell">
+        <aside class="chat-contacts">
+            <div class="chat-contacts-head">
+                <input type="search" class="form-control form-control-sm" id="contactFilter" placeholder="Tìm @partnerLabel.ToLower()..." aria-label="Tìm người nhắn" />
+            </div>
+            <div class="chat-contact-list" id="contactList">
+                @if (!Model.Contacts.Any())
+                {
+                    <div class="text-center text-muted small p-4">
+                        <i class="bi bi-person-x fs-4 d-block mb-1"></i>
+                        @(isOwner ? "Chưa có tài khoản Quản lý sân nào. Tạo ở Hệ thống › Người dùng." : "Chưa có tài khoản Chủ sân nào.")
+                    </div>
+                }
+                @foreach (var c in Model.Contacts)
+                {
+                    var active = sel?.Id == c.Id;
+                    <a class="chat-contact @(active ? "active" : "") @(c.Unread > 0 ? "has-unread" : "")" asp-action="Index" asp-route-with="@c.Id"
+                       data-id="@c.Id" data-search="@((c.FullName + " " + c.Email + " " + string.Join(" ", c.Facilities)).ToLower())">
+                        <span class="avatar">@c.Initials</span>
+                        <span class="flex-grow-1 min-w-0">
+                            <span class="d-flex justify-content-between gap-2">
+                                <span class="name text-truncate">@c.FullName @if (c.IsLocked) { <i class="bi bi-lock-fill text-muted small" title="Tài khoản đang bị khóa"></i> }</span>
+                                <span class="time" data-role="time">@When(c.LastAt)</span>
+                            </span>
+                            <span class="d-flex justify-content-between gap-2 align-items-center">
+                                <span class="preview text-truncate" data-role="preview">@(c.LastMessage == null ? (c.Facilities.Any() ? string.Join(", ", c.Facilities) : "Chưa có tin nhắn") : (c.LastFromMe ? "Bạn: " : "") + c.LastMessage)</span>
+                                <span class="chat-unread @(c.Unread == 0 ? "d-none" : "")" data-role="unread">@c.Unread</span>
+                            </span>
+                        </span>
+                    </a>
+                }
+            </div>
+        </aside>
+
+        <section class="chat-thread">
+            @if (sel == null)
+            {
+                <div class="chat-empty">
+                    <span class="icon-bubble lg blue mb-3"><i class="bi bi-chat-dots"></i></span>
+                    <h5 class="text-ink">Chọn một @partnerLabel.ToLower() để bắt đầu</h5>
+                    <p class="small mb-0">Tin nhắn chỉ Chủ sân và Quản lý sân xem được. Người nhận sẽ thấy thông báo khi có tin mới.</p>
+                </div>
+            }
+            else
+            {
+                <div class="chat-thread-head">
+                    <a asp-action="Index" class="btn btn-light btn-sm btn-icon d-lg-none" aria-label="Quay lại danh sách"><i class="bi bi-arrow-left"></i></a>
+                    <span class="avatar">@sel.Initials</span>
+                    <div class="min-w-0 flex-grow-1">
+                        <div class="fw-bold text-ink text-truncate">@sel.FullName <span class="badge-soft @(isOwner ? "info" : "danger") ms-1">@AppRoles.Label(sel.Role)</span></div>
+                        <div class="small text-muted text-truncate">
+                            @(sel.Email + (string.IsNullOrEmpty(sel.Phone) ? "" : " · " + sel.Phone))
+                            @if (sel.Facilities.Any())
+                            {
+                                <span> · @(isOwner ? "Phụ trách" : "Chủ của"): @string.Join(", ", sel.Facilities)</span>
+                            }
+                        </div>
+                    </div>
+                    @if (!string.IsNullOrEmpty(sel.Phone))
+                    {
+                        <a href="tel:@sel.Phone" class="btn btn-light btn-sm btn-icon" title="Gọi @sel.Phone" aria-label="Gọi điện"><i class="bi bi-telephone"></i></a>
+                    }
+                </div>
+
+                <div class="chat-body" id="chatBody" aria-live="polite">
+                    @if (!Model.Messages.Any())
+                    {
+                        <div class="chat-empty" id="chatPlaceholder">
+                            <i class="bi bi-chat-square-text fs-2 mb-2"></i>
+                            <div class="small">Chưa có tin nhắn nào với @sel.FullName. Gửi lời chào đầu tiên nhé!</div>
+                        </div>
+                    }
+                    @foreach (var m in Model.Messages)
+                    {
+                        var local = m.CreatedAt.ToLocalTime();
+                        var day = local.ToString("dd/MM/yyyy");
+                        if (day != lastDay)
+                        {
+                            lastDay = day;
+                            <div class="chat-day" data-day="@day">@(local.Date == DateTime.Today ? "Hôm nay" : day)</div>
+                        }
+                        var mine = m.SenderId == Model.MeId;
+                        <div class="chat-msg @(mine ? "mine" : "")" data-id="@m.Id">
+                            <div class="chat-bubble">@m.Content</div>
+                            <div class="chat-meta">@local.ToString("HH:mm")</div>
+                        </div>
+                    }
+                </div>
+                <div class="small text-muted text-end px-3 @(Model.LastSeenId > 0 && Model.LastSeenId == lastMineId ? "" : "d-none")" id="seenMark"><i class="bi bi-check2-all text-success"></i> Đã xem</div>
+
+                <form asp-action="Send" method="post" class="chat-compose" id="chatForm">
+                    <input type="hidden" name="recipientId" value="@sel.Id" />
+                    <textarea name="content" id="chatInput" class="form-control" rows="1" maxlength="@DACN.Models.DirectMessage.MaxLength"
+                              placeholder="Nhập tin nhắn cho @sel.FullName… (Enter để gửi, Shift+Enter xuống dòng)" required></textarea>
+                    <button type="submit" class="btn btn-primary" id="chatSend" title="Gửi"><i class="bi bi-send-fill"></i></button>
+                </form>
+            }
+        </section>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            // Lọc danh bạ
+            const filter = document.getElementById('contactFilter');
+            filter?.addEventListener('input', function () {
+                const q = this.value.trim().toLowerCase();
+                document.querySelectorAll('#contactList .chat-contact').forEach(function (a) {
+                    a.classList.toggle('d-none', q && !a.dataset.search.includes(q));
+                });
+            });
+
+            const withId = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(sel?.Id));
+            const body = document.getElementById('chatBody');
+            const form = document.getElementById('chatForm');
+            const input = document.getElementById('chatInput');
+            const seen = document.getElementById('seenMark');
+            const today = new Date();
+            const todayStr = String(today.getDate()).padStart(2, '0') + '/' + String(today.getMonth() + 1).padStart(2, '0') + '/' + today.getFullYear();
+            let lastId = @(Model.Messages.Select(m => m.Id).DefaultIfEmpty(0).Max());
+            let lastMineId = @lastMineId;
+
+            function scrollBottom() { if (body) body.scrollTop = body.scrollHeight; }
+            scrollBottom();
+
+            function appendMessage(m) {
+                if (!body || body.querySelector('.chat-msg[data-id="' + m.id + '"]')) return;
+                document.getElementById('chatPlaceholder')?.remove();
+                const days = body.querySelectorAll('.chat-day');
+                const lastDay = days.length ? days[days.length - 1].dataset.day : null;
+                if (lastDay !== m.day) {
+                    const d = document.createElement('div');
+                    d.className = 'chat-day';
+                    d.dataset.day = m.day;
+                    d.textContent = m.day === todayStr ? 'Hôm nay' : m.day;
+                    body.appendChild(d);
+                }
+                const wrap = document.createElement('div');
+                wrap.className = 'chat-msg' + (m.mine ? ' mine' : '');
+                wrap.dataset.id = m.id;
+                const bubble = document.createElement('div');
+                bubble.className = 'chat-bubble';
+                bubble.textContent = m.content;
+                const meta = document.createElement('div');
+                meta.className = 'chat-meta';
+                meta.textContent = m.time;
+                wrap.append(bubble, meta);
+                body.appendChild(wrap);
+                lastId = Math.max(lastId, m.id);
+                if (m.mine) { lastMineId = Math.max(lastMineId, m.id); seen?.classList.add('d-none'); }
+            }
+
+            // Ô nhập tự giãn, Enter để gửi
+            function autosize() { if (!input) return; input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; }
+            input?.addEventListener('input', autosize);
+            input?.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+            });
+
+            let sending = false;
+            form?.addEventListener('submit', async function (e) {
+                e.preventDefault();
+                const text = input.value.trim();
+                if (!text || sending) return;
+                sending = true;
+                document.getElementById('chatSend').disabled = true;
+                try {
+                    const res = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'Accept': 'application/json' } });
+                    const data = await res.json();
+                    if (data.ok) {
+                        appendMessage(data.message);
+                        input.value = '';
+                        autosize();
+                        scrollBottom();
+                        poll();
+                    } else {
+                        alert(data.error || 'Không gửi được tin nhắn.');
+                    }
+                } catch (err) {
+                    alert('Không gửi được tin nhắn. Kiểm tra kết nối và thử lại.');
+                } finally {
+                    sending = false;
+                    document.getElementById('chatSend').disabled = false;
+                    input.focus();
+                }
+            });
+            input?.focus();
+
+            // Lấy tin mới + cập nhật danh bạ định kỳ
+            const list = document.getElementById('contactList');
+            let polling = false;
+            async function poll() {
+                if (polling) return;
+                polling = true;
+                try {
+                    const url = '@Url.Action("Poll")?afterId=' + lastId + (withId ? '&with=' + encodeURIComponent(withId) : '');
+                    const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const nearBottom = body && body.scrollHeight - body.scrollTop - body.clientHeight < 80;
+                    data.messages.forEach(appendMessage);
+                    if (data.messages.length && nearBottom) scrollBottom();
+                    if (seen) seen.classList.toggle('d-none', !(lastMineId > 0 && data.lastSeenId >= lastMineId));
+
+                    data.contacts.forEach(function (c) {
+                        const a = list.querySelector('.chat-contact[data-id="' + CSS.escape(c.id) + '"]');
+                        if (!a) return;
+                        if (c.last) a.querySelector('[data-role="preview"]').textContent = c.last;
+                        a.querySelector('[data-role="time"]').textContent = c.lastAt || '';
+                        const u = a.querySelector('[data-role="unread"]');
+                        u.textContent = c.unread;
+                        u.classList.toggle('d-none', c.unread === 0);
+                        a.classList.toggle('has-unread', c.unread > 0);
+                        list.appendChild(a); // giữ thứ tự server trả về (mới nhất lên đầu)
+                    });
+                    window.setMessageBadge?.(data.unreadTotal);
+                } catch (err) { /* mạng chập chờn: thử lại lần sau */ }
+                finally { polling = false; }
+            }
+            setInterval(function () { if (!document.hidden) poll(); }, 4000);
+            document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+        })();
+    </script>
+}

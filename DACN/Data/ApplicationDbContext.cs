@@ -33,6 +33,7 @@ namespace DACN.Data
         public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
         public DbSet<CourtMaintenance> CourtMaintenances => Set<CourtMaintenance>();
         public DbSet<FacilityStaff> FacilityStaffs => Set<FacilityStaff>();
+        public DbSet<DirectMessage> DirectMessages => Set<DirectMessage>();
 
         /// <summary>
         /// Cột SQL kiểu time chỉ lưu tối đa 23:59:59.9999999 nên mốc 24:00 (nửa đêm, dùng cho sân mở tới khuya)
@@ -84,6 +85,22 @@ namespace DACN.Data
                       .HasForeignKey(s => s.UserId)
                       .OnDelete(DeleteBehavior.Cascade);
                 entity.HasIndex(s => s.UserId);
+            });
+
+            // Tin nhắn Chủ sân <-> Quản lý sân. Hai khóa ngoại cùng trỏ tới AspNetUsers nên không cascade
+            // (SQL Server cấm nhiều đường cascade); khi xóa tài khoản thì xóa tin nhắn trước (UserController.Delete).
+            builder.Entity<DirectMessage>(entity =>
+            {
+                entity.HasOne(m => m.Sender)
+                      .WithMany()
+                      .HasForeignKey(m => m.SenderId)
+                      .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(m => m.Recipient)
+                      .WithMany()
+                      .HasForeignKey(m => m.RecipientId)
+                      .OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(m => new { m.SenderId, m.RecipientId, m.Id });
+                entity.HasIndex(m => new { m.RecipientId, m.ReadAt });
             });
 
             // Configure FacilityService

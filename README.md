@@ -25,12 +25,14 @@
 - Bảng lịch theo ngày của toàn bộ sân con, đặt sân nhanh tại quầy, soát vé bằng quét QR hoặc nhập mã
 - Quản lý đơn, xác nhận thu tiền / chuyển khoản, chuyển sân, hủy đơn (hoàn 100% vào ví khách), lịch bảo trì sân
 - Thêm sân con, sửa bảng giá theo khung giờ (hỗ trợ sân mở qua nửa đêm), dịch vụ, ảnh sân; trả lời đánh giá
+- *Tin nhắn* nội bộ với Chủ sân (có huy hiệu số tin chưa đọc trên thanh menu)
 - Thêm cụm sân mới và yêu cầu xóa cụm sân: cả hai đều **chờ Chủ sân duyệt** (cụm sân mới chỉ hiện cho khách sau khi được duyệt; có thể hủy yêu cầu xóa)
 - Không xem được doanh thu / thống kê, không xuất Excel, không xử lý hoàn tiền, không sửa thông tin cụm sân
 
 **Chủ sân** (toàn quyền)
 - Mọi việc của Quản lý sân trên tất cả cụm sân, cộng thêm: tạo / sửa / xóa cụm sân ngay không cần duyệt, thống kê doanh thu, xuất CSV, hoàn tiền
 - Giao / bỏ giao Quản lý sân cho từng cụm sân (trang *Quản lý sân*)
+- Nhắn tin nội bộ với từng Quản lý sân (trang *Tin nhắn*, hoặc bấm biểu tượng 💬 cạnh tên quản lý trên thẻ cụm sân)
 - Trang *Hệ thống*: tổng quan, quản lý người dùng (cấp tài khoản Quản lý sân / Chủ sân, đổi vai trò, khóa tài khoản), *Duyệt cụm sân* (duyệt cụm sân mới, duyệt yêu cầu xóa, bật / tắt hiển thị), sao kê ví ảo
 - Tiền khách thanh toán vào ví của Chủ sân sở hữu cụm sân
 

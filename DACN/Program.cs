@@ -72,6 +72,8 @@ builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddScoped<IFacilityService, DACN.Services.FacilityService>();
 // Bảo trì sân con + chuyển đơn sang sân con khác
 builder.Services.AddScoped<ICourtOperationsService, CourtOperationsService>();
+// Tin nhắn nội bộ Chủ sân <-> Quản lý sân
+builder.Services.AddScoped<IMessageService, MessageService>();
 
 // Ngân hàng ảo: ví người dùng, chuyển tiền có khóa dòng + transaction
 builder.Services.AddScoped<IBankService, BankService>();

@@ -19,6 +19,7 @@
             <a class="@A("Owner", "Facility", "Statistics")" asp-area="Owner" asp-controller="Facility" asp-action="Statistics"><i class="bi bi-graph-up"></i> Thống kê</a>
         }
         <a class="@A("Owner", "Facility", "Reviews")" asp-area="Owner" asp-controller="Facility" asp-action="Reviews"><i class="bi bi-star"></i> Đánh giá</a>
+        <a class="@A("Owner", "Messages")" asp-area="Owner" asp-controller="Messages" asp-action="Index"><i class="bi bi-chat-dots"></i> Tin nhắn</a>
         @if (isOwner)
         {
             <a class="@A("Owner", "Facility", "Refunds")" asp-area="Owner" asp-controller="Facility" asp-action="Refunds"><i class="bi bi-arrow-counterclockwise"></i> Hoàn tiền</a>

@@ -168,6 +168,7 @@
                             <input type="hidden" name="userId" value="@s.UserId" />
                             <span class="badge-soft info d-inline-flex align-items-center gap-1" title="@s.Email">
                                 @s.FullName
+                                <a asp-controller="Messages" asp-action="Index" asp-route-with="@s.UserId" class="text-reset lh-1" title="Nhắn tin cho @s.FullName" aria-label="Nhắn tin cho @s.FullName"><i class="bi bi-chat-dots"></i></a>
                                 <button type="submit" class="btn btn-link p-0 lh-1 text-reset" aria-label="Thôi giao @s.FullName"><i class="bi bi-x-lg"></i></button>
                             </span>
                         </form>

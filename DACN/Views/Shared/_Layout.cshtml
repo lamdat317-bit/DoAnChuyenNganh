@@ -1,5 +1,6 @@
 ﻿@using System.Security.Claims
 @using DACN.Services
+@inject IMessageService MessageService
 @{
     var isAuth = User.Identity?.IsAuthenticated == true;
     var isOwner = User.IsInRole(AppRoles.Owner);          // Chủ sân: toàn quyền
@@ -89,6 +90,14 @@
                         </button>
                         @if (isAuth)
                         {
+                            @if (isStaff)
+                            {
+                                var unreadMsg = await MessageService.CountUnreadAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "");
+                                <a class="notif-bell" asp-area="Owner" asp-controller="Messages" asp-action="Index" title="Tin nhắn nội bộ" aria-label="Tin nhắn (@unreadMsg chưa đọc)">
+                                    <i class="bi bi-chat-dots"></i>
+                                    <span class="notif-count @(unreadMsg == 0 ? "d-none" : "")" id="msgCount">@(unreadMsg > 9 ? "9+" : unreadMsg.ToString())</span>
+                                </a>
+                            }
                             @await Component.InvokeAsync("NotificationBell")
                             <div class="dropdown">
                                 <a class="user-pill dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
@@ -334,6 +343,25 @@
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap5/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+    @if (isStaff)
+    {
+        <script>
+            // Huy hiệu tin nhắn nội bộ: cập nhật mỗi 30 giây (trang Tin nhắn tự gọi setMessageBadge thường xuyên hơn)
+            window.setMessageBadge = function (n) {
+                var el = document.getElementById('msgCount');
+                if (!el) return;
+                el.textContent = n > 9 ? '9+' : String(n);
+                el.classList.toggle('d-none', !n);
+            };
+            setInterval(function () {
+                if (document.hidden) return;
+                fetch('@Url.Action("UnreadCount", "Messages", new { area = "Owner" })', { headers: { 'Accept': 'application/json' } })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (d) { if (d) window.setMessageBadge(d.count); })
+                    .catch(function () { });
+            }, 30000);
+        </script>
+    }
     <script>
         setTimeout(function () {
             document.querySelectorAll('.toast').forEach(function (t) {

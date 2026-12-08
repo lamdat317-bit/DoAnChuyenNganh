@@ -199,6 +199,9 @@ namespace DACN.Areas.Admin.Controllers
                     await db.SaveChangesAsync();
                 }
 
+                // Tin nhắn nội bộ (khóa ngoại Restrict tới tài khoản)
+                await db.DirectMessages.Where(m => m.SenderId == id || m.RecipientId == id).ExecuteDeleteAsync();
+
                 var result = await _userManager.DeleteAsync(user);
                 if (result.Succeeded)
                 {
