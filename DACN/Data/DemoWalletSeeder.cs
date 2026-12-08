@@ -12,9 +12,9 @@ namespace DACN.Data
     {
         private static readonly (string Email, long Amount)[] Wallets =
         {
-            ("customer@gmail.com", 2_000_000),
-            ("minhanh@gmail.com", 1_000_000),
-            ("thuha@gmail.com", 500_000),
+            (DbInitializer.DemoCustomerEmail, 2_000_000),
+            ("minhanh@example.com", 1_000_000),
+            ("thuha@example.com", 500_000),
         };
 
         public static async Task<int> SeedAsync(ApplicationDbContext db, IBankService bank)

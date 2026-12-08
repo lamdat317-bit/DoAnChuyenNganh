@@ -561,6 +561,7 @@ namespace DACN.Services
             if (BookingRules.IsHoldExpired(booking, DateTime.UtcNow))
             {
                 booking.Status = BookingStatus.Cancelled;
+                booking.CancelledAt ??= DateTime.UtcNow; // giống job dọn đơn quá hạn: luôn ghi thời điểm hủy
                 booking.PaymentNote ??= ExpiredHoldNote;
                 try
                 {

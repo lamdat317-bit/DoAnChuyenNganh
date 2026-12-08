@@ -70,7 +70,8 @@
 
     <form method="get" asp-action="Index" class="filter-bar mb-4">
         <div class="row g-2 align-items-end">
-            <div class="col-xl-3 col-lg-2 col-md-6">
+            @* Màn hình rộng: ô từ khóa co giãn lấp phần còn lại, cột nút vừa đủ 2 nút (Lọc + Xóa) để không tràn ra ngoài khung *@
+            <div class="col-lg col-md-6">
                 <label class="form-label small">Từ khóa</label>
                 <div class="input-group">
                     <span class="input-group-text"><i class="bi bi-search"></i></span>
@@ -109,7 +110,7 @@
                     }
                 </select>
             </div>
-            <div class="col-xl-1 col-lg-2 col-md-4 d-flex gap-2">
+            <div class="col-lg-auto col-md-4 d-flex gap-2">
                 <button type="submit" class="btn btn-primary flex-grow-1" title="Lọc"><i class="bi bi-funnel"></i><span class="d-lg-none ms-1">Lọc</span></button>
                 <a asp-action="Index" class="btn btn-light" title="Xóa bộ lọc"><i class="bi bi-x-lg"></i></a>
             </div>

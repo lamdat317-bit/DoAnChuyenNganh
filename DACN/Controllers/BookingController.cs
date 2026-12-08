@@ -480,12 +480,14 @@ namespace DACN.Controllers
             var userId = CurrentUserId;
             var allBookings = await _bookingService.GetCustomerBookingsAsync(userId);
 
-            // Những đơn đã được đánh giá (để ẩn nút "Đánh giá")
+            // Những đơn đã được đánh giá (để ẩn nút "Đánh giá"), kể cả đánh giá đã bị chủ sân gỡ (không được đánh giá lại)
             var bookingIds = allBookings.Select(b => b.Id).ToList();
-            ViewBag.ReviewedBookingIds = (await _unitOfWork.Reviews.Query()
+            var reviewed = await _unitOfWork.Reviews.Query().IgnoreQueryFilters()
                 .Where(r => bookingIds.Contains(r.BookingId))
-                .Select(r => r.BookingId)
-                .ToListAsync()).ToHashSet();
+                .Select(r => new { r.BookingId, Removed = r.DeletedAt != null })
+                .ToListAsync();
+            ViewBag.ReviewedBookingIds = reviewed.Select(r => r.BookingId).ToHashSet();
+            ViewBag.RemovedReviewBookingIds = reviewed.Where(r => r.Removed).Select(r => r.BookingId).ToHashSet();
 
             // Đơn nào đã có kèo (mỗi đơn chỉ 1 kèo) → hiện nút "Xem kèo" thay vì "Tạo kèo"
             ViewBag.MatchPostByBooking = (await _unitOfWork.MatchPosts.Query()
@@ -569,9 +571,16 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(MyBookings));
             }
 
-            if (await _unitOfWork.Reviews.AnyAsync(r => r.BookingId == booking.Id))
+            // Tìm cả đánh giá đã bị gỡ: đánh giá bị chủ sân gỡ thì không được đăng lại cho đơn này
+            var existing = await _unitOfWork.Reviews.Query().IgnoreQueryFilters()
+                .Where(r => r.BookingId == booking.Id)
+                .Select(r => new { Removed = r.DeletedAt != null })
+                .FirstOrDefaultAsync();
+            if (existing != null)
             {
-                TempData["ErrorMessage"] = "Đơn đặt sân này đã được đánh giá rồi.";
+                TempData["ErrorMessage"] = existing.Removed
+                    ? "Đánh giá của đơn này đã bị chủ sân gỡ nên không thể đánh giá lại."
+                    : "Đơn đặt sân này đã được đánh giá rồi.";
                 return RedirectToAction(nameof(MyBookings));
             }
 

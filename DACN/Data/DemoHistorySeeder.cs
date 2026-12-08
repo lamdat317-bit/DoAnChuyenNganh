@@ -17,10 +17,10 @@ namespace DACN.Data
     {
         private static readonly (string Email, string Name, string Phone)[] DemoCustomers =
         {
-            ("minhanh@gmail.com", "Lê Minh Anh", "0912345678"),
-            ("quanghuy@gmail.com", "Phạm Quang Huy", "0934567890"),
-            ("thuha@gmail.com", "Nguyễn Thu Hà", "0978123456"),
-            ("ducthang@gmail.com", "Võ Đức Thắng", "0965432187"),
+            ("minhanh@example.com", "Lê Minh Anh", "0912345678"),
+            ("quanghuy@example.com", "Phạm Quang Huy", "0934567890"),
+            ("thuha@example.com", "Nguyễn Thu Hà", "0978123456"),
+            ("ducthang@example.com", "Võ Đức Thắng", "0965432187"),
         };
 
         private static readonly (int Rating, string Comment)[] SampleReviews =
@@ -37,14 +37,14 @@ namespace DACN.Data
 
         public static async Task SeedAsync(ApplicationDbContext context, UserManager<ApplicationUser> userManager)
         {
-            if (await context.Reviews.AnyAsync()) return;
+            if (await context.Reviews.IgnoreQueryFilters().AnyAsync()) return;
 
             var courts = await context.Courts.Include(c => c.TimeSlots).Where(c => c.IsActive).ToListAsync();
             if (courts.Count == 0) return;
 
             // Khách hàng mẫu (mật khẩu Password@123)
             var customers = new List<ApplicationUser>();
-            var main = await userManager.FindByEmailAsync("customer@gmail.com");
+            var main = await userManager.FindByEmailAsync(DbInitializer.DemoCustomerEmail);
             if (main != null) customers.Add(main);
             foreach (var (email, name, phone) in DemoCustomers)
             {

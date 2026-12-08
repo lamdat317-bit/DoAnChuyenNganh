@@ -4,6 +4,7 @@
     ViewData["Title"] = "Lịch đặt của tôi";
     var activeFilter = ViewBag.ActiveFilter as string ?? "all";
     var reviewed = ViewBag.ReviewedBookingIds as HashSet<int> ?? new HashSet<int>();
+    var removedReviews = ViewBag.RemovedReviewBookingIds as HashSet<int> ?? new HashSet<int>();
     var matchPosts = ViewBag.MatchPostByBooking as Dictionary<int, int> ?? new Dictionary<int, int>();
     var vi = new System.Globalization.CultureInfo("vi-VN");
     var tabs = new[]
@@ -90,7 +91,11 @@
                                     {
                                         <span class="badge-soft info" title="@booking.TransferNote"><i class="bi bi-arrow-left-right"></i> Đã chuyển sân</span>
                                     }
-                                    @if (reviewed.Contains(booking.Id))
+                                    @if (removedReviews.Contains(booking.Id))
+                                    {
+                                        <span class="badge-soft neutral" title="Chủ sân đã gỡ đánh giá này khỏi trang cụm sân"><i class="bi bi-star"></i> Đánh giá đã bị gỡ</span>
+                                    }
+                                    else if (reviewed.Contains(booking.Id))
                                     {
                                         <span class="badge-soft violet"><i class="bi bi-star-fill"></i> Đã đánh giá</span>
                                     }

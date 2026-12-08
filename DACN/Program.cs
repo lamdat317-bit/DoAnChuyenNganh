@@ -81,8 +81,12 @@ builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddMemoryCache(); // lưu mã OTP giả lập
 builder.Services.AddSingleton(TimeProvider.System);
 
-// Trợ lý đặt sân trong khung chat (chạy offline, trả lời bằng dữ liệu thật trong DB)
-builder.Services.AddScoped<DACN.Services.Assistant.SportAssistant>();
+// Trợ lý đặt sân trong khung chat: trợ lý offline trả lời bằng dữ liệu thật trong DB,
+// có Gemini API key (mục "Gemini", đặt key bằng user-secrets) thì Gemini hiểu câu hỏi và trả lời tự nhiên dựa trên dữ liệu đó
+builder.Services.AddScoped<DACN.Services.Assistant.ISportAssistant, DACN.Services.Assistant.SportAssistant>();
+builder.Services.Configure<DACN.Services.Assistant.GeminiOptions>(builder.Configuration.GetSection(DACN.Services.Assistant.GeminiOptions.SectionName));
+builder.Services.AddHttpClient(DACN.Services.Assistant.GeminiAssistant.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(60));
+builder.Services.AddScoped<DACN.Services.Assistant.GeminiAssistant>();
 
 // Thông báo (trong app + email SMTP cho khách) và vòng đời đơn (tự hoàn thành, nhắc lịch)
 builder.Services.AddScoped<IAppEmailSender, SmtpEmailSender>();
@@ -110,6 +114,13 @@ builder.Services.AddHostedService<FacilityGeocodingService>();
 builder.Services.AddControllersWithViews();
 
 var app = builder.Build();
+
+// Ghi ra cửa sổ console trợ lý chat đang dùng Gemini hay chỉ chạy offline (không in API key)
+var gemini = app.Configuration.GetSection(DACN.Services.Assistant.GeminiOptions.SectionName).Get<DACN.Services.Assistant.GeminiOptions>() ?? new();
+if (gemini.IsConfigured)
+    app.Logger.LogInformation("Trợ lý chat: dùng Gemini (model {Model}); Gemini lỗi hoặc hết lượt miễn phí thì tự trả lời bằng trợ lý offline", gemini.Model);
+else
+    app.Logger.LogInformation("Trợ lý chat: chưa có Gemini API key, đang dùng trợ lý offline");
 
 // 5. Cấu hình HTTP Request Pipeline
 if (!app.Environment.IsDevelopment())

@@ -58,7 +58,7 @@ namespace DACN.Areas.Admin.Controllers
             // Cụm sân mà từng Quản lý sân đang được giao (hiển thị cạnh vai trò)
             var db = _unitOfWork.Context;
             ViewBag.FacilitiesByManager = (await db.FacilityStaffs
-                    .Select(s => new { s.UserId, s.Facility.Name })
+                    .Select(s => new { s.UserId, s.Facility!.Name })
                     .ToListAsync())
                 .GroupBy(x => x.UserId)
                 .ToDictionary(g => g.Key, g => g.Select(x => x.Name).OrderBy(n => n).ToList());
@@ -170,7 +170,7 @@ namespace DACN.Areas.Admin.Controllers
                 || await _unitOfWork.Facilities.AnyAsync(f => f.OwnerId == id)
                 || await _unitOfWork.MatchPosts.AnyAsync(p => p.CreatorId == id)
                 || await _unitOfWork.MatchJoinRequests.AnyAsync(r => r.UserId == id)
-                || await _unitOfWork.Reviews.AnyAsync(r => r.CustomerId == id);
+                || await _unitOfWork.Reviews.Query().IgnoreQueryFilters().AnyAsync(r => r.CustomerId == id); // kể cả đánh giá đã bị gỡ (vẫn còn trong DB)
 
             if (hasRelatedData)
             {

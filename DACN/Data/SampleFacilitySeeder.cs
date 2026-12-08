@@ -147,7 +147,7 @@ namespace DACN.Data
             if (todo.Count == 0) return 0;
 
             // Khách hàng mẫu để viết đánh giá (nếu có)
-            var reviewerEmails = new[] { "customer@gmail.com", "minhanh@gmail.com", "quanghuy@gmail.com", "thuha@gmail.com", "ducthang@gmail.com" };
+            var reviewerEmails = DbInitializer.RenamedDemoCustomers.Select(r => r.New).ToArray();
             var reviewers = await context.Users.Where(u => u.Email != null && reviewerEmails.Contains(u.Email)).ToListAsync();
 
             var today = DateOnly.FromDateTime(DateTime.Today);

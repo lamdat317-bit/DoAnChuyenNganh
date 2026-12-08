@@ -376,17 +376,62 @@ a { text-decoration: none; }
 /* ---------- Auth pages ---------- */
 .auth-wrap { min-height: calc(100vh - 70px); display: flex; align-items: center; padding: 2.5rem 0; }
 .auth-card { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; border-radius: 24px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lg); }
+/* Cột trái: nền sân cỏ (sọc cắt cỏ + vạch sân vẽ bằng SVG), không phụ thuộc ảnh bên ngoài */
 .auth-side {
-  position: relative; padding: 2.5rem; color: #fff; display: flex; flex-direction: column; justify-content: space-between;
-  background: linear-gradient(160deg, rgba(21, 128, 61, .92), rgba(22, 101, 52, .96)), url('https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=900&q=70') center/cover;
+  position: relative; isolation: isolate; overflow: hidden; padding: 2.5rem; color: #fff;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 2rem;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .035) 0 56px, transparent 56px 112px),
+    radial-gradient(120% 70% at 0% 0%, rgba(134, 239, 172, .32), transparent 55%),
+    radial-gradient(80% 60% at 100% 100%, rgba(249, 115, 22, .22), transparent 60%),
+    linear-gradient(160deg, #16a34a 0%, #15803d 45%, #0f4d2a 100%);
 }
-.auth-side h2 { color: #fff; font-weight: 800; font-size: 1.7rem; }
+.auth-side::before {
+  content: ""; position: absolute; z-index: -1; top: -8%; bottom: -8%; left: 18%; right: -38%; opacity: .14; transform: rotate(-12deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 600' fill='none' stroke='white' stroke-width='3'%3E%3Crect x='20' y='20' width='360' height='560' rx='6'/%3E%3Cline x1='20' y1='300' x2='380' y2='300'/%3E%3Ccircle cx='200' cy='300' r='62'/%3E%3Ccircle cx='200' cy='300' r='4' fill='white'/%3E%3Crect x='105' y='20' width='190' height='86'/%3E%3Crect x='155' y='20' width='90' height='34'/%3E%3Cpath d='M160 106 A52 52 0 0 0 240 106'/%3E%3Crect x='105' y='494' width='190' height='86'/%3E%3Crect x='155' y='546' width='90' height='34'/%3E%3Cpath d='M160 494 A52 52 0 0 1 240 494'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.auth-side h2 { color: #fff; font-weight: 800; font-size: 2rem; line-height: 1.2; letter-spacing: -.02em; }
 .auth-side p, .auth-side li { color: rgba(255, 255, 255, .85); }
-.auth-side .check { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, .2); align-items: center; justify-content: center; font-size: .75rem; margin-right: .5rem; }
-.auth-form { padding: 2.5rem; }
+.auth-eyebrow {
+  display: inline-flex; align-items: center; gap: .4rem; margin-bottom: 1rem; padding: .3rem .8rem; border-radius: 999px;
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .22); font-size: .78rem; font-weight: 700; color: #fff;
+}
+.auth-eyebrow i { color: #fde68a; }
+
+/* Vé điện tử minh họa */
+.auth-ticket {
+  display: flex; max-width: 360px; margin-top: 1.75rem; border-radius: 18px; transform: rotate(-2deg);
+  background: rgba(255, 255, 255, .13); border: 1px solid rgba(255, 255, 255, .24);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 22px 40px -18px rgba(0, 0, 0, .5);
+}
+.auth-ticket-main { flex: 1; min-width: 0; padding: 1rem 1.15rem; }
+.auth-ticket-label { font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .7); }
+.auth-ticket-title { margin: .15rem 0 .1rem; font-weight: 800; font-size: 1.05rem; }
+.auth-ticket-meta { font-size: .84rem; color: rgba(255, 255, 255, .82); }
+.auth-ticket-status {
+  display: inline-flex; align-items: center; gap: .35rem; margin-top: .65rem; padding: .22rem .65rem; border-radius: 999px;
+  background: rgba(134, 239, 172, .24); color: #dcfce7; font-size: .74rem; font-weight: 700;
+}
+.auth-ticket-qr {
+  width: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem;
+  border-left: 2px dashed rgba(255, 255, 255, .32); font-size: 2.5rem; line-height: 1;
+}
+.auth-ticket-qr small { font-size: .68rem; font-weight: 600; color: rgba(255, 255, 255, .78); }
+
+/* Số liệu thật: môn thể thao + số cụm sân / tỉnh thành */
+.auth-sports { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .85rem; }
+.auth-sports span {
+  padding: .28rem .75rem; border-radius: 999px; background: rgba(0, 0, 0, .18); border: 1px solid rgba(255, 255, 255, .16);
+  font-size: .78rem; font-weight: 600; color: rgba(255, 255, 255, .92);
+}
+.auth-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+.auth-stats div { padding: .75rem .85rem; border-radius: 14px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .16); }
+.auth-stats strong { display: block; font-size: 1.4rem; font-weight: 800; line-height: 1.15; color: #fff; }
+.auth-stats span { font-size: .75rem; color: rgba(255, 255, 255, .78); }
+
+.auth-form { padding: 2.75rem; display: flex; flex-direction: column; justify-content: center; }
+.auth-form h3 { font-size: 1.75rem; letter-spacing: -.02em; }
 @media (max-width: 767.98px) { .auth-card { grid-template-columns: 1fr; } .auth-side { display: none; } .auth-form { padding: 1.75rem; } }
-.demo-account { display: flex; align-items: center; gap: .7rem; padding: .6rem .75rem; border: 1px dashed var(--line); border-radius: 10px; color: var(--ink-2); font-size: .84rem; transition: all .15s; }
-.demo-account:hover { border-color: var(--brand); background: var(--brand-50); color: var(--ink); }
 
 /* ---------- Booking matrix (slot grid) ---------- */
 .matrix-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: .6rem; }

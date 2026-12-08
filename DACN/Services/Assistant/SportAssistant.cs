@@ -12,6 +12,8 @@ namespace DACN.Services.Assistant
         public int? FacilityId { get; set; }
         public string? LastIntent { get; set; }
         public string? Date { get; set; }
+        /// <summary>Mã cuộc trò chuyện để <see cref="GeminiAssistant"/> nhớ các câu trước (lịch sử lưu ở server, gắn với người hỏi).</summary>
+        public string? ConversationId { get; set; }
     }
 
     public class ChatRequest
@@ -27,6 +29,14 @@ namespace DACN.Services.Assistant
         public string? ActionText { get; set; }
         public List<string>? QuickSuggestions { get; set; }
         public ChatContext? Context { get; set; }
+        /// <summary>Câu trả lời do "gemini" hay trợ lý "offline" tạo ra (để kiểm tra; khung chat không dùng).</summary>
+        public string? Engine { get; set; }
+    }
+
+    /// <summary>Trợ lý trả lời bằng dữ liệu thật trong DB. <see cref="GeminiAssistant"/> gọi nó làm công cụ tra cứu và làm đường lui.</summary>
+    public interface ISportAssistant
+    {
+        Task<ChatResponse> AskAsync(string? message, ChatContext? ctx, string? userId);
     }
 
     /// <summary>
@@ -34,7 +44,7 @@ namespace DACN.Services.Assistant
     /// 1) chuẩn hóa câu hỏi (bỏ dấu, teencode), 2) chấm điểm ý định theo cụm từ, 3) tách thực thể (sân, môn, tỉnh, quận, ngày, giờ, giá),
     /// 4) trả lời bằng DỮ LIỆU THẬT trong DB: giờ trống, giá theo khung giờ, đơn và số dư ví của người hỏi.
     /// </summary>
-    public class SportAssistant
+    public class SportAssistant : ISportAssistant
     {
         private readonly ApplicationDbContext _db;
         private readonly IBankService _bank;

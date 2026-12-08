@@ -1284,8 +1284,9 @@ namespace DACN.Areas.Owner.Controllers
         }
 
         // 8c. Đánh giá của khách hàng & phản hồi của chủ sân
+        //     tab = "removed": xem các đánh giá đã gỡ (ai gỡ, lúc nào, lý do); Chủ sân khôi phục được
         [HttpGet]
-        public async Task<IActionResult> Reviews(int? facilityId)
+        public async Task<IActionResult> Reviews(int? facilityId, string? tab)
         {
             var facilities = await ManagedFacilities().OrderBy(f => f.Name).ToListAsync();
             var ids = facilities.Select(f => f.Id).ToList();
@@ -1302,9 +1303,73 @@ namespace DACN.Areas.Owner.Controllers
                 .OrderByDescending(r => r.CreatedAt)
                 .ToListAsync();
 
+            var removed = await _unitOfWork.Reviews.Query().IgnoreQueryFilters()
+                .Include(r => r.Customer)
+                .Include(r => r.Facility)
+                .Include(r => r.Booking).ThenInclude(b => b!.Court)
+                .Where(r => r.DeletedAt != null && ids.Contains(r.FacilityId))
+                .OrderByDescending(r => r.DeletedAt)
+                .ToListAsync();
+            var removerIds = removed.Where(r => r.DeletedById != null).Select(r => r.DeletedById!).Distinct().ToList();
+
             ViewBag.Facilities = facilities;
             ViewBag.SelectedFacilityId = facilityId;
+            ViewBag.Tab = tab == "removed" ? "removed" : "visible";
+            ViewBag.RemovedReviews = removed;
+            ViewBag.RemoverNames = await _unitOfWork.Context.Users.AsNoTracking()
+                .Where(u => removerIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.FullName);
+            ViewBag.CanRestore = IsOwner;
             return View(reviews);
+        }
+
+        /// <summary>Gỡ đánh giá (Chủ sân: mọi cụm sân, Quản lý sân: cụm được giao). Khách được báo; Quản lý gỡ thì Chủ sân cũng được báo.</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteReview(int reviewId, string? reason, int? facilityId)
+        {
+            var review = await _unitOfWork.Reviews.Query()
+                .Include(r => r.Facility)
+                .FirstOrDefaultAsync(r => r.Id == reviewId);
+            if (review == null || review.Facility == null || !await CanManageFacilityAsync(review.FacilityId)) return DenyAccess();
+
+            ReviewRules.MarkDeleted(review, GetCurrentUserId(), reason, DateTime.UtcNow);
+            await _unitOfWork.CompleteAsync();
+
+            var facilityName = review.Facility.Name;
+            await _notifications.NotifyUserAsync(review.CustomerId,
+                $"Đánh giá của bạn cho {facilityName} đã bị gỡ",
+                review.DeleteReason != null ? $"Lý do: {review.DeleteReason}" : "Đánh giá không còn hiển thị trên trang cụm sân.",
+                "/Booking/MyBookings", "bi-star", "amber");
+
+            // Quản lý sân gỡ đánh giá → báo Chủ sân sở hữu để kiểm soát (tránh gỡ đánh giá xấu cho đẹp sân)
+            if (!IsOwner && review.Facility.OwnerId != GetCurrentUserId())
+            {
+                await _notifications.NotifyUserAsync(review.Facility.OwnerId,
+                    $"{CurrentUserName()} đã gỡ một đánh giá {review.Rating}★ của {facilityName}",
+                    review.DeleteReason != null ? $"Lý do: {review.DeleteReason}" : "Không ghi lý do.",
+                    $"/Owner/Facility/Reviews?tab=removed&facilityId={review.FacilityId}", "bi-trash", "red");
+            }
+
+            TempData["SuccessMessage"] = "Đã gỡ đánh giá. Đánh giá không còn hiển thị và không tính vào điểm trung bình.";
+            return RedirectToAction(nameof(Reviews), new { facilityId });
+        }
+
+        /// <summary>Khôi phục đánh giá đã gỡ (chỉ Chủ sân).</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Authorize(Roles = AppRoles.Owner)]
+        public async Task<IActionResult> RestoreReview(int reviewId, int? facilityId)
+        {
+            var review = await _unitOfWork.Reviews.Query().IgnoreQueryFilters()
+                .FirstOrDefaultAsync(r => r.Id == reviewId && r.DeletedAt != null);
+            if (review == null || !await CanManageFacilityAsync(review.FacilityId)) return DenyAccess();
+
+            ReviewRules.Restore(review);
+            await _unitOfWork.CompleteAsync();
+
+            TempData["SuccessMessage"] = "Đã khôi phục đánh giá, đánh giá hiển thị lại trên trang cụm sân.";
+            return RedirectToAction(nameof(Reviews), new { facilityId, tab = "removed" });
         }
 
         [HttpPost]

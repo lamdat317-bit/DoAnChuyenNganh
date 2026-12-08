@@ -3,6 +3,10 @@
     ViewData["Title"] = "Đánh giá của khách";
     var facilities = ViewBag.Facilities as List<DACN.Models.Facility> ?? new();
     int? selected = ViewBag.SelectedFacilityId as int?;
+    var tab = ViewBag.Tab as string ?? "visible";
+    var removed = ViewBag.RemovedReviews as List<DACN.Models.Review> ?? new();
+    var removerNames = ViewBag.RemoverNames as Dictionary<string, string> ?? new();
+    bool canRestore = ViewBag.CanRestore == true;
     var avg = Model.Any() ? Model.Average(r => r.Rating) : 0;
     var unreplied = Model.Count(r => string.IsNullOrWhiteSpace(r.OwnerReply));
     string Ini(string? n) => string.Concat((n ?? "?").Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeLast(2).Select(w => char.ToUpper(w[0])));
@@ -14,9 +18,13 @@
             <div>
                 <span class="eyebrow">Kênh chủ sân</span>
                 <h1>Đánh giá của khách</h1>
-                <p class="sub">Đọc nhận xét và phản hồi khách hàng. Phản hồi sẽ hiển thị công khai trên trang cụm sân.</p>
+                <p class="sub">Đọc nhận xét và phản hồi khách hàng. Phản hồi sẽ hiển thị công khai trên trang cụm sân. Đánh giá spam / phản cảm có thể gỡ khỏi trang cụm sân.</p>
             </div>
             <form method="get" asp-action="Reviews">
+                @if (tab == "removed")
+                {
+                    <input type="hidden" name="tab" value="removed" />
+                }
                 <select name="facilityId" class="form-select form-select-sm" style="min-width: 220px;" onchange="this.form.submit()" aria-label="Cụm sân">
                     <option value="">Tất cả cụm sân</option>
                     @foreach (var f in facilities)
@@ -37,7 +45,69 @@
         <div class="col-md-4"><div class="card stat-card"><span class="icon-bubble red"><i class="bi bi-reply"></i></span><div><div class="label">Chưa phản hồi</div><div class="value">@unreplied</div></div></div></div>
     </div>
 
-    @if (!Model.Any())
+    <div class="chip-scroll mb-3">
+        <a asp-action="Reviews" asp-route-facilityId="@selected" class="chip @(tab == "visible" ? "active" : "")">Đang hiển thị <span class="count">@Model.Count</span></a>
+        <a asp-action="Reviews" asp-route-facilityId="@selected" asp-route-tab="removed" class="chip @(tab == "removed" ? "active" : "")"><i class="bi bi-trash me-1"></i>Đã gỡ <span class="count">@removed.Count</span></a>
+    </div>
+
+    @if (tab == "removed")
+    {
+        @if (!removed.Any())
+        {
+            <div class="panel empty-state">
+                <span class="icon-bubble lg blue"><i class="bi bi-trash"></i></span>
+                <h5>Chưa gỡ đánh giá nào</h5>
+                <p>Đánh giá bị gỡ sẽ nằm ở đây để Chủ sân kiểm tra lại@(canRestore ? " và khôi phục nếu gỡ nhầm" : "").</p>
+            </div>
+        }
+        else
+        {
+            <div class="panel">
+                <div class="panel-body py-0">
+                    @foreach (var r in removed)
+                    {
+                        var remover = r.DeletedById != null && removerNames.TryGetValue(r.DeletedById, out var name) ? name : "(tài khoản đã xóa)";
+                        <div class="review-item">
+                            <div class="d-flex gap-3">
+                                <span class="avatar">@Ini(r.Customer?.FullName)</span>
+                                <div class="flex-grow-1 min-w-0">
+                                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                                        <div>
+                                            <span class="fw-semibold text-ink">@(r.Customer?.FullName ?? "Khách hàng")</span>
+                                            <span class="small text-muted ms-2">@r.Facility?.Name · @r.Booking?.Court?.Name · #BK-@r.BookingId</span>
+                                        </div>
+                                        <span class="small text-muted">@r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                    </div>
+                                    <div class="small my-1"><partial name="_Stars" model="(double)r.Rating" /></div>
+                                    @if (!string.IsNullOrWhiteSpace(r.Comment))
+                                    {
+                                        <div class="mb-2 text-muted text-decoration-line-through">@r.Comment</div>
+                                    }
+                                    <div class="small mb-2">
+                                        <span class="badge-soft danger"><i class="bi bi-trash"></i> Đã gỡ</span>
+                                        <span class="text-muted ms-1">bởi <strong>@remover</strong> lúc @r.DeletedAt!.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                        @if (!string.IsNullOrWhiteSpace(r.DeleteReason))
+                                        {
+                                            <span class="text-muted"> · Lý do: @r.DeleteReason</span>
+                                        }
+                                    </div>
+                                    @if (canRestore)
+                                    {
+                                        <form asp-action="RestoreReview" method="post" class="m-0" onsubmit="return confirm('Khôi phục đánh giá này lên trang cụm sân?');">
+                                            <input type="hidden" name="reviewId" value="@r.Id" />
+                                            <input type="hidden" name="facilityId" value="@selected" />
+                                            <button type="submit" class="btn btn-light btn-sm"><i class="bi bi-arrow-counterclockwise me-1"></i>Khôi phục</button>
+                                        </form>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    }
+    else if (!Model.Any())
     {
         <div class="panel empty-state">
             <span class="icon-bubble lg amber"><i class="bi bi-star"></i></span>
@@ -71,15 +141,26 @@
                                 {
                                     <div class="owner-reply mb-2"><strong class="text-success"><i class="bi bi-reply me-1"></i>Bạn đã phản hồi:</strong> @r.OwnerReply</div>
                                 }
-                                <details>
-                                    <summary class="small fw-semibold text-success" style="cursor:pointer">@(string.IsNullOrWhiteSpace(r.OwnerReply) ? "Phản hồi" : "Sửa phản hồi")</summary>
-                                    <form asp-action="ReplyReview" method="post" class="mt-2">
-                                        <input type="hidden" name="reviewId" value="@r.Id" />
-                                        <input type="hidden" name="facilityId" value="@selected" />
-                                        <textarea name="reply" class="form-control mb-2" rows="2" maxlength="1000" placeholder="Cảm ơn bạn đã đánh giá...">@r.OwnerReply</textarea>
-                                        <button type="submit" class="btn btn-primary btn-sm">Gửi phản hồi</button>
-                                    </form>
-                                </details>
+                                <div class="d-flex flex-wrap gap-3">
+                                    <details>
+                                        <summary class="small fw-semibold text-success" style="cursor:pointer">@(string.IsNullOrWhiteSpace(r.OwnerReply) ? "Phản hồi" : "Sửa phản hồi")</summary>
+                                        <form asp-action="ReplyReview" method="post" class="mt-2">
+                                            <input type="hidden" name="reviewId" value="@r.Id" />
+                                            <input type="hidden" name="facilityId" value="@selected" />
+                                            <textarea name="reply" class="form-control mb-2" rows="2" maxlength="1000" placeholder="Cảm ơn bạn đã đánh giá...">@r.OwnerReply</textarea>
+                                            <button type="submit" class="btn btn-primary btn-sm">Gửi phản hồi</button>
+                                        </form>
+                                    </details>
+                                    <details>
+                                        <summary class="small fw-semibold text-danger" style="cursor:pointer"><i class="bi bi-trash me-1"></i>Gỡ đánh giá</summary>
+                                        <form asp-action="DeleteReview" method="post" class="mt-2" onsubmit="return confirm('Gỡ đánh giá này khỏi trang cụm sân? Khách sẽ không đánh giá lại được đơn này.');">
+                                            <input type="hidden" name="reviewId" value="@r.Id" />
+                                            <input type="hidden" name="facilityId" value="@selected" />
+                                            <input type="text" name="reason" class="form-control form-control-sm mb-2" maxlength="@DACN.Services.ReviewRules.DeleteReasonMaxLength" placeholder="Lý do (không bắt buộc), vd: ngôn từ phản cảm, spam" />
+                                            <button type="submit" class="btn btn-danger btn-sm"><i class="bi bi-trash me-1"></i>Gỡ đánh giá</button>
+                                        </form>
+                                    </details>
+                                </div>
                             </div>
                         </div>
                     </div>

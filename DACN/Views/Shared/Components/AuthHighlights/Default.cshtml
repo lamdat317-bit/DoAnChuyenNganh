@@ -1,0 +1,21 @@
+@model DACN.ViewComponents.AuthHighlights
+
+@if (Model.Facilities > 0)
+{
+    <div>
+        @if (Model.Sports.Count > 0)
+        {
+            <div class="auth-sports">
+                @foreach (var sport in Model.Sports)
+                {
+                    <span>@sport</span>
+                }
+            </div>
+        }
+        <div class="auth-stats">
+            <div><strong>@Model.Facilities</strong><span>cụm sân</span></div>
+            <div><strong>@Model.Sports.Count</strong><span>môn thể thao</span></div>
+            <div><strong>@Model.Cities</strong><span>tỉnh / thành</span></div>
+        </div>
+    </div>
+}

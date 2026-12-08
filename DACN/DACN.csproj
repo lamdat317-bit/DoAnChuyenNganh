@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Không tạo DACN.exe (máy chặn ghi file .exe vào thư mục này); VS sẽ chạy bằng "dotnet DACN.dll" -->
     <UseAppHost>false</UseAppHost>
+    <!-- Kho bí mật của máy (ngoài thư mục project, không lên GitHub): chứa Gemini:ApiKey. VS: chuột phải project > Manage User Secrets -->
+    <UserSecretsId>db02283b-2c03-4846-b3a8-6449e14039ec</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

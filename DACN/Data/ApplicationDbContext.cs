@@ -297,6 +297,10 @@ namespace DACN.Data
                       .WithMany()
                       .HasForeignKey(r => r.BookingId)
                       .OnDelete(DeleteBehavior.Restrict);
+
+                // Đánh giá đã bị Chủ sân / Quản lý sân gỡ: tự ẩn khỏi MỌI truy vấn (trang cụm sân, điểm trung bình, thống kê, trợ lý chat...).
+                // Chỗ nào cần thấy cả đánh giá đã gỡ thì gọi .IgnoreQueryFilters() (trang Đánh giá › Đã gỡ, chặn đánh giá lại, xóa tài khoản).
+                entity.HasQueryFilter(r => r.DeletedAt == null);
             });
 
             // Configure CustomerProfile

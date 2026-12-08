@@ -121,18 +121,6 @@ namespace DACN.Areas.Admin.Controllers
             return RedirectToAction(nameof(Index));
         }
 
-        /// <summary>
-        /// Hộp thư hệ thống: các email đã gửi / chưa gửi được (khi chưa cấu hình SMTP).
-        /// ĐANG TẮT trên web theo yêu cầu (email vẫn được ghi vào bảng EmailMessages). Bỏ [NonAction] để bật lại.
-        /// </summary>
-        [NonAction]
-        public async Task<IActionResult> Emails(int? id)
-        {
-            var emails = await _context.EmailMessages.AsNoTracking()
-                .OrderByDescending(e => e.CreatedAt).Take(100).ToListAsync();
-            ViewBag.Selected = id.HasValue ? emails.FirstOrDefault(e => e.Id == id) : emails.FirstOrDefault();
-            ViewBag.SmtpConfigured = HttpContext.RequestServices.GetService(typeof(IAppEmailSender)) is IAppEmailSender s && s.IsConfigured;
-            return View(emails);
-        }
+        // Không có trang Hộp thư trên web: email (kể cả gửi lỗi) được ghi vào bảng EmailMessages trong database.
     }
 }

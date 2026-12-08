@@ -51,7 +51,6 @@ namespace DACN.Controllers
             }
 
             ViewData["ReturnUrl"] = returnUrl;
-            ViewBag.ShowDemoAccounts = _env.IsDevelopment();
             return View(new LoginViewModel { ReturnUrl = returnUrl });
         }
 
@@ -60,7 +59,6 @@ namespace DACN.Controllers
         public async Task<IActionResult> Login(LoginViewModel model, string? returnUrl = null)
         {
             ViewData["ReturnUrl"] = returnUrl;
-            ViewBag.ShowDemoAccounts = _env.IsDevelopment();
             if (!ModelState.IsValid)
             {
                 return View(model);
@@ -262,40 +260,6 @@ namespace DACN.Controllers
         {
             ViewData["ReturnUrl"] = returnUrl;
             return View();
-        }
-
-        // Đăng nhập nhanh 1-Click bằng tài khoản mẫu: CHỈ bật ở môi trường Development (demo / chấm đồ án)
-        [HttpGet]
-        public async Task<IActionResult> QuickLogin(string role)
-        {
-            if (!_env.IsDevelopment())
-            {
-                return NotFound();
-            }
-
-            string email = role?.ToLower() switch
-            {
-                "owner" => "owner@datsan247.vn",
-                "manager" => DACN.Data.DbInitializer.DemoManagerEmail,
-                _ => "customer@gmail.com"
-            };
-
-            var user = await _userManager.FindByEmailAsync(email);
-            if (user == null)
-            {
-                TempData["ErrorMessage"] = $"Chưa có tài khoản mẫu {email} trong cơ sở dữ liệu.";
-                return RedirectToAction(nameof(Login));
-            }
-
-            if (await _userManager.IsLockedOutAsync(user))
-            {
-                TempData["ErrorMessage"] = "Tài khoản mẫu này đang bị khóa.";
-                return RedirectToAction(nameof(Login));
-            }
-
-            await _signInManager.SignInAsync(user, isPersistent: true);
-            TempData["SuccessMessage"] = $"Đã đăng nhập nhanh với vai trò: {user.FullName}";
-            return RedirectByRole(user);
         }
 
         [Authorize]

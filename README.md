@@ -19,18 +19,18 @@
 - Tự hủy đơn và được hoàn tiền tự động vào ví: hủy trước giờ chơi ≥ 12 tiếng hoàn 100%, từ 6 đến dưới 12 tiếng hoàn 50%, dưới 6 tiếng không hoàn
 - Đánh giá sân sau khi chơi, lưu sân yêu thích, xem lại sân đã xem gần đây
 - Ghép đội: đăng kèo tìm đồng đội hoặc tìm đối (đội gặp đội), xin vào kèo, đội trưởng duyệt
-- Thông báo trong app, trợ lý chat trả lời bằng dữ liệu thật của hệ thống, quên mật khẩu qua email
+- Thông báo trong app, trợ lý chat trả lời bằng dữ liệu thật của hệ thống (dùng thêm AI Google Gemini nếu có API key), quên mật khẩu qua email
 
 **Quản lý sân** (chỉ trên các cụm sân được Chủ sân giao)
 - Bảng lịch theo ngày của toàn bộ sân con, đặt sân nhanh tại quầy, soát vé bằng quét QR hoặc nhập mã
 - Quản lý đơn, xác nhận thu tiền / chuyển khoản, chuyển sân, hủy đơn (hoàn 100% vào ví khách), lịch bảo trì sân
-- Thêm sân con, sửa bảng giá theo khung giờ (hỗ trợ sân mở qua nửa đêm), dịch vụ, ảnh sân; trả lời đánh giá
+- Thêm sân con, sửa bảng giá theo khung giờ (hỗ trợ sân mở qua nửa đêm), dịch vụ, ảnh sân; trả lời đánh giá, gỡ đánh giá spam / phản cảm (khách được báo và không đánh giá lại được đơn đó; Chủ sân được báo khi Quản lý gỡ)
 - *Tin nhắn* nội bộ với Chủ sân (có huy hiệu số tin chưa đọc trên thanh menu)
 - Thêm cụm sân mới và yêu cầu xóa cụm sân: cả hai đều **chờ Chủ sân duyệt** (cụm sân mới chỉ hiện cho khách sau khi được duyệt; có thể hủy yêu cầu xóa)
 - Không xem được doanh thu / thống kê, không xuất Excel, không xử lý hoàn tiền, không sửa thông tin cụm sân
 
 **Chủ sân** (toàn quyền)
-- Mọi việc của Quản lý sân trên tất cả cụm sân, cộng thêm: tạo / sửa / xóa cụm sân ngay không cần duyệt, thống kê doanh thu, xuất CSV, hoàn tiền
+- Mọi việc của Quản lý sân trên tất cả cụm sân, cộng thêm: tạo / sửa / xóa cụm sân ngay không cần duyệt, thống kê doanh thu, xuất CSV, hoàn tiền, xem và khôi phục đánh giá đã bị gỡ
 - Giao / bỏ giao Quản lý sân cho từng cụm sân (trang *Quản lý sân*)
 - Nhắn tin nội bộ với từng Quản lý sân (trang *Tin nhắn*, hoặc bấm biểu tượng 💬 cạnh tên quản lý trên thẻ cụm sân)
 - Trang *Hệ thống*: tổng quan, quản lý người dùng (cấp tài khoản Quản lý sân / Chủ sân, đổi vai trò, khóa tài khoản), *Duyệt cụm sân* (duyệt cụm sân mới, duyệt yêu cầu xóa, bật / tắt hiển thị), sao kê ví ảo
@@ -55,15 +55,17 @@ Muốn dùng SQL Server khác, sửa `ConnectionStrings:DefaultConnection` trong
 
 ## Tài khoản demo
 
-Chỉ có ở môi trường Development. Mật khẩu chung: **`Password@123`**. Trang Đăng nhập có sẵn nút đăng nhập nhanh cho từng vai trò.
+Chỉ có ở môi trường Development. Mật khẩu chung: **`Password@123`** (đăng nhập bằng form như tài khoản thường).
 
 | Vai trò | Email |
 |---|---|
 | Chủ sân | `owner@datsan247.vn` |
 | Quản lý sân | `quanly@datsan247.vn` (được giao sẵn tất cả cụm sân) |
-| Khách hàng | `customer@gmail.com` |
+| Khách hàng | `customer@example.com` |
 
 Database cũ (có `admin@datsan247.vn`) được tự chuyển khi chạy: tài khoản admin cũ thành Quản lý sân mẫu `quanly@datsan247.vn`, chủ sân cũ thành Chủ sân mới.
+
+Khách hàng mẫu dùng tên miền `example.com` (không có hộp thư thật) để khi đã cấu hình SMTP, email vé / nhắc lịch / hủy đơn không gửi nhầm vào hộp thư Gmail của người khác. Database cũ có khách mẫu `...@gmail.com` (`customer@gmail.com`, `minhanh@gmail.com`...) được tự đổi sang `...@example.com` khi chạy, giữ nguyên mật khẩu và dữ liệu.
 
 ## Các phần giả lập
 
@@ -74,12 +76,17 @@ Database cũ (có `admin@datsan247.vn`) được tự chuyển khi chạy: tài 
 ## Cấu hình tùy chọn
 
 - **Gửi email thật cho khách hàng** (đặt lại mật khẩu, vé điện tử sau khi thanh toán, xác nhận / từ chối chuyển khoản, hủy đơn, hoàn tiền, nhắc lịch, đổi sân con): điền mục `Smtp` trong file `DACN/smtp.local.json` (ví dụ Gmail: `smtp.gmail.com`, cổng 587, `EnableSsl: true`, dùng *Mật khẩu ứng dụng*). File này nằm trong `.gitignore` và được nạp sau `appsettings.json`; sửa xong có hiệu lực ngay, không cần khởi động lại. Ô `From` để trống thì email được gửi bằng địa chỉ ở ô `User`. Khi chạy trên máy chủ thật có thể dùng biến môi trường `Smtp__Host`, `Smtp__User`, `Smtp__Password`...
+- **Trợ lý chat dùng AI Google Gemini** (miễn phí): tạo API key tại [Google AI Studio](https://aistudio.google.com/apikey) rồi lưu vào *user-secrets* của máy (nằm ngoài thư mục project, không lên GitHub). Trong Visual Studio: chuột phải project `DACN` → *Manage User Secrets* → dán `{ "Gemini": { "ApiKey": "key-cua-ban" } }`. Hoặc chạy lệnh tại thư mục gốc:
+  ```
+  dotnet user-secrets set "Gemini:ApiKey" "key-cua-ban" --project DACN
+  ```
+  Khởi động lại app, cửa sổ console sẽ ghi *"Trợ lý chat: dùng Gemini"*. Model đặt ở mục `Gemini:Model` trong `appsettings.json` (mặc định `gemini-3.5-flash-lite`). Gemini chỉ hiểu câu hỏi và viết câu trả lời; số liệu (sân, giờ trống, giá, chính sách) vẫn lấy từ trợ lý offline nên không bị bịa. Câu hỏi về đơn, ví, thanh toán, tài khoản của chính người dùng luôn trả lời bằng trợ lý offline, không gửi sang Google (gói miễn phí của Google được dùng nội dung để cải thiện sản phẩm). Chưa có key, Gemini lỗi, quá 20 giây hoặc hết lượt miễn phí thì tự trả lời bằng trợ lý offline như cũ. Trên máy chủ thật dùng biến môi trường `Gemini__ApiKey`.
 - **Chạy thật (Production):** không tạo tài khoản mẫu. Cần khai báo tài khoản Chủ sân đầu tiên bằng `Seed:OwnerEmail` và `Seed:OwnerPassword` (trong `appsettings.Production.json` hoặc biến môi trường `Seed__OwnerEmail`, `Seed__OwnerPassword`; tên cũ `Seed:AdminEmail` / `Seed:AdminPassword` vẫn dùng được).
 - Ngày giờ đặt sân tính theo đồng hồ của máy chủ, nên máy chủ cần đặt múi giờ Việt Nam (UTC+7).
 
 ## Kiểm thử
 
-- Unit test các quy tắc nghiệp vụ (tính tiền theo khung giờ, giờ mở cửa qua đêm, chính sách hoàn tiền, quy tắc kèo ghép đội):
+- Unit test các quy tắc nghiệp vụ (tính tiền theo khung giờ, giờ mở cửa qua đêm, chính sách hoàn tiền, quy tắc kèo ghép đội) và trợ lý Gemini (dùng Gemini giả, không gọi Google thật):
   ```
   dotnet test
   ```

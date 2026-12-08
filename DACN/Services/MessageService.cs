@@ -66,14 +66,10 @@ namespace DACN.Services
     public class MessageService : IMessageService
     {
         private readonly ApplicationDbContext _db;
-        private readonly INotificationService _notifications;
-        private readonly ILogger<MessageService> _logger;
 
-        public MessageService(ApplicationDbContext db, INotificationService notifications, ILogger<MessageService> logger)
+        public MessageService(ApplicationDbContext db)
         {
             _db = db;
-            _notifications = notifications;
-            _logger = logger;
         }
 
         public UserRole? PartnerRole(UserRole? role) => PartnerOf(role);
@@ -220,9 +216,7 @@ namespace DACN.Services
                     : "Chỉ nhắn được cho tài khoản Chủ sân.");
             }
 
-            // Báo lên chuông thông báo khi đây là tin chưa đọc đầu tiên (tránh mỗi tin một thông báo)
-            var firstUnread = !await _db.DirectMessages.AnyAsync(m => m.SenderId == senderId && m.RecipientId == recipientId && m.ReadAt == null);
-
+            // Tin nhắn mới chỉ báo ở biểu tượng Tin nhắn (số tin chưa đọc trên thanh menu), không tạo thông báo ở chuông
             var message = new DirectMessage
             {
                 SenderId = senderId,
@@ -232,23 +226,6 @@ namespace DACN.Services
             };
             _db.DirectMessages.Add(message);
             await _db.SaveChangesAsync();
-
-            if (firstUnread)
-            {
-                try
-                {
-                    var preview = text.Length > 120 ? text[..120] + "…" : text;
-                    await _notifications.NotifyUserAsync(recipientId,
-                        $"Tin nhắn mới từ {sender.FullName}",
-                        preview,
-                        $"/Owner/Messages?with={Uri.EscapeDataString(senderId)}",
-                        "bi-chat-dots", "blue");
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Không tạo được thông báo tin nhắn {MessageId}", message.Id);
-                }
-            }
 
             return SendMessageResult.Ok(message);
         }

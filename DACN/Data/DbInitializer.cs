@@ -11,21 +11,46 @@ namespace DACN.Data
     public static class DbInitializer
     {
         /// <summary>
-        /// Đổi thương hiệu: chuyển email tài khoản demo cũ (@sanbong.vn) sang @datsan247.vn, giữ nguyên mật khẩu và dữ liệu.
+        /// Khách hàng mẫu dùng tên miền example.com (tên miền dành riêng cho ví dụ, không có hộp thư thật),
+        /// để email vé / nhắc lịch / hủy đơn gửi cho tài khoản mẫu không lọt vào hộp thư Gmail của người lạ khi đã cấu hình SMTP.
+        /// </summary>
+        public const string DemoCustomerEmail = "customer@example.com";
+
+        /// <summary>Email cũ (@gmail.com) của các khách hàng mẫu và email mới tương ứng.</summary>
+        public static readonly (string Old, string New)[] RenamedDemoCustomers =
+        {
+            ("customer@gmail.com", DemoCustomerEmail),
+            ("minhanh@gmail.com", "minhanh@example.com"),
+            ("quanghuy@gmail.com", "quanghuy@example.com"),
+            ("thuha@gmail.com", "thuha@example.com"),
+            ("ducthang@gmail.com", "ducthang@example.com"),
+        };
+
+        /// <summary>
+        /// Chuyển email tài khoản demo cũ sang email mới, giữ nguyên mật khẩu và dữ liệu:
+        /// - Đổi thương hiệu: @sanbong.vn → @datsan247.vn.
+        /// - Khách hàng mẫu: @gmail.com → @example.com.
         /// </summary>
         public static async Task RenameLegacyDemoAccountsAsync(UserManager<ApplicationUser> userManager)
         {
             foreach (var prefix in new[] { "owner", "admin" }) // admin@ cũ sau đó được chuyển thành Quản lý sân mẫu (EnsureDemoManagerAsync)
             {
-                var oldEmail = $"{prefix}@sanbong.vn";
-                var newEmail = $"{prefix}@datsan247.vn";
-                var user = await userManager.FindByEmailAsync(oldEmail);
-                if (user == null || await userManager.FindByEmailAsync(newEmail) != null) continue;
-
-                user.Email = newEmail;
-                user.UserName = newEmail;
-                await userManager.UpdateAsync(user); // tự cập nhật NormalizedEmail / NormalizedUserName
+                await RenameDemoAccountAsync(userManager, $"{prefix}@sanbong.vn", $"{prefix}@datsan247.vn");
             }
+            foreach (var (oldEmail, newEmail) in RenamedDemoCustomers)
+            {
+                await RenameDemoAccountAsync(userManager, oldEmail, newEmail);
+            }
+        }
+
+        private static async Task RenameDemoAccountAsync(UserManager<ApplicationUser> userManager, string oldEmail, string newEmail)
+        {
+            var user = await userManager.FindByEmailAsync(oldEmail);
+            if (user == null || await userManager.FindByEmailAsync(newEmail) != null) return;
+
+            user.Email = newEmail;
+            user.UserName = newEmail;
+            await userManager.UpdateAsync(user); // tự cập nhật NormalizedEmail / NormalizedUserName
         }
 
         public static async Task SeedAsync(ApplicationDbContext context, UserManager<ApplicationUser> userManager)
@@ -184,8 +209,8 @@ namespace DACN.Data
             var customer = new ApplicationUser
             {
                 Id = "demo-customer-id",
-                UserName = "customer@gmail.com",
-                Email = "customer@gmail.com",
+                UserName = DemoCustomerEmail,
+                Email = DemoCustomerEmail,
                 FullName = "Trần Đăng Khoa",
                 PhoneNumber = "0987654321",
                 Role = UserRole.Customer,

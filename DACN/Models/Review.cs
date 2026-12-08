@@ -48,5 +48,23 @@ namespace DACN.Models
         public string? OwnerReply { get; set; }
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        // ===== Gỡ đánh giá (Chủ sân / Quản lý sân) =====
+        // Đánh giá đã gỡ bị ẩn khỏi mọi trang nhờ bộ lọc chung trong ApplicationDbContext (HasQueryFilter),
+        // nhưng vẫn giữ lại trong database để khách không đánh giá lại được đơn đó và Chủ sân xem / khôi phục được.
+
+        /// <summary>Thời điểm gỡ (UTC). Null = đang hiển thị.</summary>
+        public DateTime? DeletedAt { get; set; }
+
+        /// <summary>Id tài khoản Chủ sân / Quản lý sân đã gỡ (không đặt khóa ngoại để xóa tài khoản đó không vướng).</summary>
+        [StringLength(450)]
+        public string? DeletedById { get; set; }
+
+        [StringLength(Services.ReviewRules.DeleteReasonMaxLength)]
+        [Display(Name = "Lý do gỡ")]
+        public string? DeleteReason { get; set; }
+
+        [NotMapped]
+        public bool IsDeleted => DeletedAt != null;
     }
 }
