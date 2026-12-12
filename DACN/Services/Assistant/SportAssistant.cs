@@ -299,8 +299,9 @@ namespace DACN.Services.Assistant
         private async Task<List<FreeBlock>> BlocksAsync(Facility f, DateOnly date)
         {
             var courts = f.Courts.Where(c => c.IsActive).OrderBy(c => c.Name).ToList();
-            var ids = courts.Select(c => c.Id).ToList();
-            var threshold = BookingRules.HoldThreshold(DateTime.UtcNow);
+            var shared = await SharedCourtMap.LoadAsync(_db, f.Id); // đơn ở sân dùng chung mặt sân cũng khóa giờ
+            var ids = shared.Expand(courts.Select(c => c.Id));
+            var threshold = BookingRules.SlotReleaseThreshold(DateTime.UtcNow);
             var booked = await _db.Bookings.AsNoTracking()
                 .Where(BookingRules.IsActive(threshold))
                 .Where(b => ids.Contains(b.CourtId) && b.BookingDate == date)
@@ -311,14 +312,14 @@ namespace DACN.Services.Assistant
             var maintenances = await _db.CourtMaintenances.AsNoTracking()
                 .Where(m => ids.Contains(m.CourtId) && m.StartAt < dayEnd && m.EndAt > dayStart)
                 .ToListAsync();
-            var nowTime = LocalNow.TimeOfDay;
+            var now = LocalNow;
 
             var result = new List<FreeBlock>();
             foreach (var (start, end) in BookingRules.HourBlocks(f))
             {
-                if (date < Today || (date == Today && end <= nowTime)) continue;
-                var free = courts.Where(c => !booked.Any(b => b.CourtId == c.Id && b.StartTime < end && b.EndTime > start)
-                                             && BookingRules.FindMaintenance(maintenances.Where(m => m.CourtId == c.Id), date, start, end) == null).ToList();
+                if (BookingRules.IsSlotStarted(date, start, now)) continue; // ô đã bắt đầu thì không đặt được nữa
+                var free = courts.Where(c => !booked.Any(b => shared.SameGround(b.CourtId, c.Id) && b.StartTime < end && b.EndTime > start)
+                                             && BookingRules.FindMaintenance(maintenances.Where(m => shared.SameGround(m.CourtId, c.Id)), date, start, end) == null).ToList();
                 var peak = courts.SelectMany(c => c.TimeSlots).Any(s => s.IsPeakHour && s.StartTime < end && s.EndTime > start);
                 decimal price = free.Count > 0 ? free.Min(c => BookingRules.CalculatePrice(c.TimeSlots, start, end)) : 0;
                 result.Add(new FreeBlock(start, end, free.Count, courts.Count, price, free.FirstOrDefault()?.Id ?? 0, peak));
@@ -669,6 +670,10 @@ namespace DACN.Services.Assistant
             return list.Where(b => BookingRules.EndsAt(b) > now && BookingRules.IsActiveNow(b, utc)).ToList();
         }
 
+        /// <summary>Đơn đang chờ khách trả tiền online (tới giờ chơi thì chỉ còn trả tại quầy).</summary>
+        private bool CanPayOnline(Booking b) =>
+            b.Status == BookingStatus.Pending && b.PaymentStatus == PaymentStatus.Unpaid && BookingRules.StartsAt(b) > LocalNow;
+
         private async Task<ChatResponse> MyBookingsAsync(string? userId)
         {
             if (userId == null) return LoginRequired("lịch đặt sân", "/Booking/MyBookings");
@@ -681,7 +686,7 @@ namespace DACN.Services.Assistant
                     QuickSuggestions = new List<string> { "Sân trống tối nay", "Sân bóng đá giá rẻ", "Tìm kèo" }
                 };
 
-            var unpaid = list.FirstOrDefault(b => b.PaymentStatus == PaymentStatus.Unpaid && b.Status == BookingStatus.Pending);
+            var unpaid = list.FirstOrDefault(CanPayOnline);
             return new ChatResponse
             {
                 Reply = $"📅 **Lịch sắp tới của bạn** ({list.Count} đơn):\n\n" +
@@ -726,6 +731,7 @@ namespace DACN.Services.Assistant
         private async Task<ChatResponse> CancelPolicyAsync(string? userId, ParsedText t)
         {
             var reply = "🔄 **Chính sách hủy & hoàn tiền** (khách tự hủy đơn đã thanh toán):\n" +
+                        $"• Trong **{PaymentPolicy.FreeCancelMinutesAfterPayment} phút** sau khi thanh toán (chưa tới giờ chơi): hoàn **100%**\n" +
                         $"• Trước giờ chơi **≥ {PaymentPolicy.FullRefundHours} tiếng**: hoàn **100%**\n" +
                         $"• Từ **{PaymentPolicy.PartialRefundHours} đến dưới {PaymentPolicy.FullRefundHours} tiếng**: hoàn **{PaymentPolicy.PartialRefundPercent}%**\n" +
                         $"• **Dưới {PaymentPolicy.PartialRefundHours} tiếng**: không hoàn tiền\n" +
@@ -740,7 +746,7 @@ namespace DACN.Services.Assistant
                 if (next != null)
                 {
                     var hours = (BookingRules.StartsAt(next) - LocalNow).TotalHours;
-                    var pct = PaymentPolicy.RefundPercent(hours);
+                    var pct = BookingRules.CustomerRefundPercent(next, LocalNow);
                     var amount = PaymentPolicy.RefundAmount(Money.ToVnd(next.TotalAmount), pct);
                     reply += $"\n\n📌 Đơn gần nhất **#BK-{next.Id}** ({DayText(next.BookingDate)} {BookingRules.Hm(next.StartTime)}, còn khoảng {FormatHours(hours)}): " +
                              (hours <= 0 ? "đã tới giờ chơi, không tự hủy được." : $"nếu hủy bây giờ được hoàn **{pct}% = {Money.Vnd(amount)}**.");
@@ -763,7 +769,7 @@ namespace DACN.Services.Assistant
             string? url = null, text = null;
             if (userId != null)
             {
-                var pending = (await UpcomingBookingsAsync(userId)).FirstOrDefault(b => b.Status == BookingStatus.Pending && b.PaymentStatus == PaymentStatus.Unpaid);
+                var pending = (await UpcomingBookingsAsync(userId)).FirstOrDefault(CanPayOnline);
                 if (pending != null)
                 {
                     reply += $"\n\n⚠️ Đơn **#BK-{pending.Id}** của bạn còn khoảng **{Math.Max(1, BookingRules.HoldRemainingSeconds(pending, DateTime.UtcNow) / 60)} phút** giữ chỗ.";

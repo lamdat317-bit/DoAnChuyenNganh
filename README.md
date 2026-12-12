@@ -14,27 +14,32 @@
 
 **Khách hàng**
 - Tìm sân theo môn, tỉnh/thành, khoảng giá; xem dạng danh sách hoặc bản đồ
-- Xem ma trận giờ trống theo ngày, đặt sân kèm dịch vụ (nước, áo pitch…); đơn được giữ chỗ 15 phút chờ thanh toán
+- Xem ma trận giờ trống theo ngày, đặt sân kèm dịch vụ có số lượng (nước, áo pitch…); chỉ nhận đúng các ô giờ trên lịch và ô chưa bắt đầu; đơn được giữ chỗ 15 phút chờ thanh toán, tới giờ chơi thì không thanh toán online được nữa (trả tại quầy)
+- *Sân ghép* (vd sân 7 người ghép từ 2 sân 5 người): một sân có đơn hoặc bảo trì thì sân dùng chung mặt sân tự khóa cùng giờ
 - Thanh toán bằng **ví ngân hàng ảo** có xác nhận OTP; vé điện tử có mã QR để check-in tại sân
-- Tự hủy đơn và được hoàn tiền tự động vào ví: hủy trước giờ chơi ≥ 12 tiếng hoàn 100%, từ 6 đến dưới 12 tiếng hoàn 50%, dưới 6 tiếng không hoàn
+- Tự hủy đơn và được hoàn tiền tự động vào ví: hủy trước giờ chơi ≥ 12 tiếng hoàn 100%, từ 6 đến dưới 12 tiếng hoàn 50%, dưới 6 tiếng không hoàn. Đổi ý trong 10 phút sau khi thanh toán (và trận chưa bắt đầu) thì luôn hoàn 100%. Đã soát vé thì không tự hủy được
 - Đánh giá sân sau khi chơi, lưu sân yêu thích, xem lại sân đã xem gần đây
-- Ghép đội: đăng kèo tìm đồng đội hoặc tìm đối (đội gặp đội), xin vào kèo, đội trưởng duyệt
+- Ghép đội: đăng kèo tìm đồng đội hoặc tìm đối (đội gặp đội), xin vào kèo, đội trưởng duyệt hoặc cho rời đội. Số điện thoại đội trưởng chỉ hiện với người đã được nhận; hệ thống chặn một người có hai trận trùng giờ; kèo bị xóa hoặc đơn sân bị hủy thì mọi người trong kèo được báo
 - Thông báo trong app, trợ lý chat trả lời bằng dữ liệu thật của hệ thống (dùng thêm AI Google Gemini nếu có API key), quên mật khẩu qua email
 
 **Quản lý sân** (chỉ trên các cụm sân được Chủ sân giao)
-- Bảng lịch theo ngày của toàn bộ sân con, đặt sân nhanh tại quầy, soát vé bằng quét QR hoặc nhập mã
-- Quản lý đơn, xác nhận thu tiền / chuyển khoản, chuyển sân, hủy đơn (hoàn 100% vào ví khách), lịch bảo trì sân
-- Thêm sân con, sửa bảng giá theo khung giờ (hỗ trợ sân mở qua nửa đêm), dịch vụ, ảnh sân; trả lời đánh giá, gỡ đánh giá spam / phản cảm (khách được báo và không đánh giá lại được đơn đó; Chủ sân được báo khi Quản lý gỡ)
+- Bảng lịch theo ngày của toàn bộ sân con, đặt sân nhanh tại quầy, soát vé bằng quét QR hoặc nhập mã (chỉ trong ngày chơi)
+- Quản lý đơn, xác nhận thu tiền / chuyển khoản, chuyển sân (khách và người chơi trong kèo được báo), lịch bảo trì sân
+- Hủy đơn của khách: hoàn 100% vào ví khách, Chủ sân được báo. Đơn khách đã vào sân, hoặc đã trả tiền và đã tới giờ chơi thì chỉ Chủ sân hủy được. Đơn do chính nhân viên đặt để chơi thì theo quy tắc của khách hàng
+- Mở lại đơn do sân hủy nhầm (chưa hoàn tiền, chưa qua giờ chơi, sân còn trống); đơn khách tự hủy thì không mở lại được
+- Ghi nhận *khách không đến* (từ 15 phút sau giờ bắt đầu; đơn đã trả tiền thì giữ tiền, chưa trả thì hủy đơn; bấm nhầm thì bỏ ghi nhận được), lọc đơn *quá giờ chưa thu tiền*, xem *lịch sử thao tác* của từng đơn (ai thu tiền, ai hủy, lúc nào)
+- Thêm sân con, khai báo các sân con dùng chung mặt sân, sửa bảng giá theo khung giờ (hỗ trợ sân mở qua nửa đêm), dịch vụ, ảnh sân; trả lời đánh giá, gỡ đánh giá spam / phản cảm (khách được báo và không đánh giá lại được đơn đó; Chủ sân được báo khi Quản lý gỡ)
 - *Tin nhắn* nội bộ với Chủ sân (có huy hiệu số tin chưa đọc trên thanh menu)
 - Thêm cụm sân mới và yêu cầu xóa cụm sân: cả hai đều **chờ Chủ sân duyệt** (cụm sân mới chỉ hiện cho khách sau khi được duyệt; có thể hủy yêu cầu xóa)
 - Không xem được doanh thu / thống kê, không xuất Excel, không xử lý hoàn tiền, không sửa thông tin cụm sân
 
 **Chủ sân** (toàn quyền)
 - Mọi việc của Quản lý sân trên tất cả cụm sân, cộng thêm: tạo / sửa / xóa cụm sân ngay không cần duyệt, thống kê doanh thu, xuất CSV, hoàn tiền, xem và khôi phục đánh giá đã bị gỡ
+- Không đặt online ở sân của mình (tiền sẽ chuyển vào chính ví mình): dùng *Đặt tại quầy* trong Bảng lịch
 - Giao / bỏ giao Quản lý sân cho từng cụm sân (trang *Quản lý sân*)
 - Nhắn tin nội bộ với từng Quản lý sân (trang *Tin nhắn*, hoặc bấm biểu tượng 💬 cạnh tên quản lý trên thẻ cụm sân)
-- Trang *Hệ thống*: tổng quan, quản lý người dùng (cấp tài khoản Quản lý sân / Chủ sân, đổi vai trò, khóa tài khoản), *Duyệt cụm sân* (duyệt cụm sân mới, duyệt yêu cầu xóa, bật / tắt hiển thị), sao kê ví ảo
-- Tiền khách thanh toán vào ví của Chủ sân sở hữu cụm sân
+- Trang *Hệ thống*: tổng quan, quản lý người dùng (cấp tài khoản Quản lý sân, đổi vai trò, khóa tài khoản; hệ thống chỉ có một Chủ sân nên không cấp thêm vai trò này), *Duyệt cụm sân* (duyệt cụm sân mới, duyệt yêu cầu xóa, bật / tắt hiển thị), sao kê ví ảo
+- Tiền khách thanh toán vào ví của Chủ sân sở hữu cụm sân. Hủy đơn mà ví này không đủ tiền hoàn thì khoản hoàn nằm chờ ở trang *Hoàn tiền* cho tới khi Chủ sân nạp thêm
 
 ## Yêu cầu
 
@@ -60,7 +65,7 @@ Chỉ có ở môi trường Development. Mật khẩu chung: **`Password@123`**
 | Vai trò | Email |
 |---|---|
 | Chủ sân | `owner@datsan247.vn` |
-| Quản lý sân | `quanly@datsan247.vn` (được giao sẵn tất cả cụm sân) |
+| Quản lý sân | `quanly@datsan247.vn` (được giao sẵn 2 cụm sân đầu tiên; Chủ sân giao thêm ở trang *Quản lý sân*) |
 | Khách hàng | `customer@example.com` |
 
 Database cũ (có `admin@datsan247.vn`) được tự chuyển khi chạy: tài khoản admin cũ thành Quản lý sân mẫu `quanly@datsan247.vn`, chủ sân cũ thành Chủ sân mới.
@@ -71,7 +76,7 @@ Khách hàng mẫu dùng tên miền `example.com` (không có hộp thư thật
 
 - **Ví ngân hàng ảo:** mỗi tài khoản có một số tài khoản 12 số. Nạp tiền là giả lập (10.000đ đến 50.000.000đ mỗi lần), không kết nối ngân hàng thật.
 - **OTP thanh toán:** mã OTP hiện ngay trên màn hình thanh toán và in ra cửa sổ console thay cho SMS. Mã có hiệu lực 2 phút, sai 5 lần phải lấy mã mới.
-- **Email:** mọi email (kể cả gửi lỗi) đều được ghi vào bảng `EmailMessages` trong database; không có trang xem trên web. Khi chưa cấu hình SMTP thì email chỉ được ghi lại, và ở Development link đặt lại mật khẩu hiện thẳng trên màn hình.
+- **Email:** thông báo qua email xếp vào hàng đợi và gửi ở nền, nên máy chủ mail chậm hoặc hỏng không làm treo trang. Mọi email (kể cả gửi lỗi) đều được ghi vào bảng `EmailMessages` trong database; không có trang xem trên web. Khi chưa cấu hình SMTP thì email chỉ được ghi lại, và ở Development link đặt lại mật khẩu hiện thẳng trên màn hình.
 
 ## Cấu hình tùy chọn
 
@@ -86,11 +91,10 @@ Khách hàng mẫu dùng tên miền `example.com` (không có hộp thư thật
 
 ## Kiểm thử
 
-- Unit test các quy tắc nghiệp vụ (tính tiền theo khung giờ, giờ mở cửa qua đêm, chính sách hoàn tiền, quy tắc kèo ghép đội) và trợ lý Gemini (dùng Gemini giả, không gọi Google thật):
+- Unit test các quy tắc nghiệp vụ (tính tiền theo khung giờ, giờ mở cửa qua đêm, chính sách hoàn tiền, vòng đời đơn, soát vé, khách không đến, quyền hủy / mở lại đơn, sân ghép, quy tắc kèo ghép đội) và trợ lý Gemini (dùng Gemini giả, không gọi Google thật):
   ```
   dotnet test
   ```
-- Script kiểm tra nhanh khi app đang được build sẵn: `DACN/test_endpoints.ps1` (mở lần lượt các trang) và `DACN/test_booking_flow.ps1` (thử luồng đặt sân).
 
 ## Cấu trúc thư mục
 

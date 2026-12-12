@@ -55,9 +55,13 @@
                             <div class="card match-card @(isOpp ? "opponent" : "")">
                                 <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
                                     <span class="badge-soft neutral"><i class="@(post.SportType?.IconCss ?? "bi bi-activity")"></i> @post.SportType?.Name</span>
-                                    @if (post.Status == MatchPostStatus.Cancelled)
+                                    @if (post.IsCancelled())
                                     {
                                         <span class="badge-soft danger"><i class="bi bi-x-circle"></i> Đã hủy</span>
+                                    }
+                                    else if (post.IsFinished(DateTime.Now))
+                                    {
+                                        <span class="badge-soft info"><i class="bi bi-flag"></i> Đã kết thúc</span>
                                     }
                                     else if (pendingCount > 0)
                                     {
@@ -130,21 +134,35 @@
                         var post = req.MatchPost;
                         if (post == null) continue;
                         var isOpp = post.IsOpponentSearch();
+                        var started = post.StartsAt() <= DateTime.Now;
+                        var accepted = req.Status == JoinRequestStatus.Accepted;
                         <div class="col-md-6 col-xl-4">
                             <div class="card match-card @(isOpp ? "opponent" : "")">
                                 <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
                                     <span class="badge-soft neutral"><i class="@(post.SportType?.IconCss ?? "bi bi-activity")"></i> @post.SportType?.Name</span>
-                                    @switch (req.Status)
+                                    @if (req.Status == JoinRequestStatus.Rejected)
                                     {
-                                        case JoinRequestStatus.Pending:
-                                            <span class="badge-soft warning"><i class="bi bi-hourglass-split"></i> @(isOpp ? "Chờ chốt đối" : "Chờ duyệt")</span>
-                                            break;
-                                        case JoinRequestStatus.Accepted:
-                                            <span class="badge-soft success"><i class="bi bi-check-circle"></i> @(isOpp ? "Đã chốt đối" : "Đã nhận")</span>
-                                            break;
-                                        default:
-                                            <span class="badge-soft danger"><i class="bi bi-x-circle"></i> @(isOpp ? "Không được chốt" : "Bị từ chối")</span>
-                                            break;
+                                        <span class="badge-soft danger"><i class="bi bi-x-circle"></i> @(isOpp ? "Không được chốt" : "Bị từ chối")</span>
+                                    }
+                                    else if (post.IsCancelled())
+                                    {
+                                        <span class="badge-soft danger"><i class="bi bi-calendar-x"></i> Kèo đã hủy</span>
+                                    }
+                                    else if (accepted && post.IsFinished(DateTime.Now))
+                                    {
+                                        <span class="badge-soft info"><i class="bi bi-flag"></i> Đã kết thúc</span>
+                                    }
+                                    else if (accepted)
+                                    {
+                                        <span class="badge-soft success"><i class="bi bi-check-circle"></i> @(isOpp ? "Đã chốt đối" : "Đã nhận")</span>
+                                    }
+                                    else if (started)
+                                    {
+                                        <span class="badge-soft neutral"><i class="bi bi-clock-history"></i> Hết hạn, chưa được duyệt</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge-soft warning"><i class="bi bi-hourglass-split"></i> @(isOpp ? "Chờ chốt đối" : "Chờ duyệt")</span>
                                     }
                                 </div>
                                 <div class="title mb-2"><a asp-action="Detail" asp-route-id="@post.Id">@post.Title</a></div>
@@ -159,7 +177,7 @@
                                 <div class="match-meta mb-3">
                                     <span class="text-truncate"><i class="bi bi-geo-alt"></i> @post.VenueName</span>
                                     <span><i class="bi bi-calendar3"></i> @post.MatchDate.ToString("ddd dd/MM", vi) · @DACN.Services.BookingRules.Hm(post.StartTime)–@DACN.Services.BookingRules.Hm(post.EndTime)</span>
-                                    <span><i class="bi bi-person"></i> @(post.Creator?.FullName ?? "Đội trưởng") · @post.ContactPhone</span>
+                                    <span><i class="bi bi-person"></i> @(post.Creator?.FullName ?? "Đội trưởng")@(accepted ? $" · {post.ContactPhone}" : "")</span>
                                 </div>
                                 <div class="mt-auto d-flex gap-2">
                                     @if (req.Status == JoinRequestStatus.Pending)
@@ -167,6 +185,13 @@
                                         <form asp-action="CancelRequest" method="post">
                                             <input type="hidden" name="requestId" value="@req.Id" />
                                             <button type="submit" class="btn btn-light btn-sm text-danger">@(isOpp ? "Rút lời nhận kèo" : "Rút yêu cầu")</button>
+                                        </form>
+                                    }
+                                    else if (accepted && !started && !post.IsCancelled())
+                                    {
+                                        <form asp-action="CancelRequest" method="post" onsubmit="return confirm('@(isOpp ? "Rút đội bạn khỏi kèo đã chốt?" : "Rời khỏi đội này?")');">
+                                            <input type="hidden" name="requestId" value="@req.Id" />
+                                            <button type="submit" class="btn btn-light btn-sm text-danger">@(isOpp ? "Rút đội" : "Rời đội")</button>
                                         </form>
                                     }
                                     <a asp-action="Detail" asp-route-id="@post.Id" class="btn btn-soft btn-sm ms-auto">Xem kèo <i class="bi bi-arrow-right"></i></a>

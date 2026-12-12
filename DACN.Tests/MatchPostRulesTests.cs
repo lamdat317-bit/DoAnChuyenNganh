@@ -43,6 +43,33 @@ public class MatchPostRulesTests
     }
 
     [Fact]
+    public void KeoDaToiGio_KhongNhanThemNguoi_KhongDoiDanhSach()
+    {
+        var post = Post(MatchPostStatus.Open, daysFromNow: 0); // 18:00 hôm nay
+        Assert.Null(post.AcceptBlockReason(Now));
+        Assert.Null(post.LineupLockReason(Now));
+
+        var batDau = Now.Date.AddHours(18);
+        Assert.NotNull(post.AcceptBlockReason(batDau));
+        Assert.NotNull(post.LineupLockReason(batDau));
+    }
+
+    [Fact]
+    public void KeoDaHuy_KhongNhanThemNguoi()
+    {
+        Assert.NotNull(Post(MatchPostStatus.Cancelled).AcceptBlockReason(Now));
+    }
+
+    [Fact]
+    public void KeoKetThuc_TheoGioHoacTrangThai()
+    {
+        Assert.False(Post(MatchPostStatus.Open, daysFromNow: 0).IsFinished(Now));
+        Assert.True(Post(MatchPostStatus.Open, daysFromNow: -1).IsFinished(Now));   // job nền chưa kịp chạy
+        Assert.True(Post(MatchPostStatus.Completed, daysFromNow: -1).IsFinished(Now));
+        Assert.False(Post(MatchPostStatus.Cancelled, daysFromNow: -1).IsFinished(Now)); // đã hủy thì hiện là hủy
+    }
+
+    [Fact]
     public void KeoDaToiGio_VanDuocDongLai()
     {
         var post = Post(MatchPostStatus.Open, daysFromNow: -1);

@@ -25,12 +25,21 @@ namespace DACN.Services
         public const int PartialRefundHours = 6;
         public const int PartialRefundPercent = 50;
         // Dưới PartialRefundHours tiếng: không hoàn tiền (0%).
+        /// <summary>
+        /// Đổi ý ngay: hủy trong ngần này phút sau khi thanh toán thì hoàn 100% dù đặt sát giờ
+        /// (miễn là chưa tới giờ chơi), để khách đặt nhầm không mất trắng tiền.
+        /// </summary>
+        public const int FreeCancelMinutesAfterPayment = 10;
 
         /// <summary>% hoàn tiền khi khách tự hủy, theo số giờ còn lại tới giờ chơi.</summary>
         public static int RefundPercent(double hoursBeforeStart) =>
             hoursBeforeStart >= FullRefundHours ? 100
             : hoursBeforeStart >= PartialRefundHours ? PartialRefundPercent
             : 0;
+
+        /// <summary>% hoàn tiền khi khách tự hủy, có tính khoảng đổi ý ngay sau khi thanh toán.</summary>
+        public static int RefundPercent(double hoursBeforeStart, double? minutesSincePaid) =>
+            minutesSincePaid <= FreeCancelMinutesAfterPayment ? 100 : RefundPercent(hoursBeforeStart);
 
         /// <summary>Số tiền hoàn (làm tròn xuống tới đồng).</summary>
         public static long RefundAmount(long paid, int percent) => paid * percent / 100;

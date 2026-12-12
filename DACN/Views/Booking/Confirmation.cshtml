@@ -6,6 +6,7 @@
     var isPaid = Model.PaymentStatus == PaymentStatus.Paid;
     var isCancelled = Model.Status == BookingStatus.Cancelled;
     var isVerifying = Model.PaymentStatus == PaymentStatus.AwaitingVerification && !isCancelled;
+    var canPayOnline = DACN.Services.BookingRules.StartsAt(Model) > DateTime.Now;
     var (badgeTone, badgeIcon, badgeText) = DACN.Services.BookingRules.StatusBadge(Model);
     var (heroTone, heroIcon, heroTitle, heroSub) = isCancelled
         ? ("red", "bi-x-lg", "Đơn đã bị hủy", Model.PaymentStatus switch
@@ -14,10 +15,12 @@
                 PaymentStatus.Refunded => $"Đã hoàn {(Model.RefundAmount ?? Model.TotalAmount):N0}đ" + (string.IsNullOrEmpty(Model.RefundNote) ? "." : $" · {Model.RefundNote}"),
                 _ => Model.PaymentNote ?? "Khung giờ đã được mở lại cho người khác."
             })
+        : Model.NoShowAt != null ? ("amber", "bi-person-x", "Sân ghi nhận bạn không đến", "Nếu có nhầm lẫn, vui lòng liên hệ chủ sân.")
         : isPaid || Model.Status == BookingStatus.Completed ? ("green", "bi-check-lg", "Đặt sân thành công!", "Xuất trình vé này tại quầy để nhận sân.")
         : isVerifying ? ("violet", "bi-shield-check", "Đang chờ chủ sân xác nhận chuyển khoản", "Khung giờ đã được giữ cho bạn. Bạn sẽ nhận thông báo ngay khi chủ sân xác nhận.")
         : Model.Status == BookingStatus.Confirmed ? ("green", "bi-check-lg", "Đã giữ chỗ", "Thanh toán tại quầy khi đến sân.")
-        : ("amber", "bi-hourglass-split", "Đơn đang chờ thanh toán", "Hoàn tất thanh toán để giữ chỗ.");
+        : canPayOnline ? ("amber", "bi-hourglass-split", "Đơn đang chờ thanh toán", "Hoàn tất thanh toán để giữ chỗ.")
+        : ("amber", "bi-hourglass-bottom", "Đơn chưa thanh toán", "Đã tới giờ chơi nên không thanh toán online được nữa. Nếu bạn đang ở sân, hãy trả tiền tại quầy.");
     var vi = new System.Globalization.CultureInfo("vi-VN");
     var statusText = Model.Status switch
     {
@@ -33,7 +36,7 @@
         <span class="icon-bubble lg @heroTone mb-3"><i class="bi @heroIcon"></i></span>
         <h1 class="h3 fw-extrabold mb-1">@heroTitle</h1>
         <p class="text-muted mb-0">@heroSub</p>
-        @if (!isCancelled && Model.PaymentStatus == PaymentStatus.Unpaid && Model.Status == BookingStatus.Pending)
+        @if (!isCancelled && Model.PaymentStatus == PaymentStatus.Unpaid && Model.Status == BookingStatus.Pending && canPayOnline)
         {
             <a asp-action="Checkout" asp-route-bookingId="@Model.Id" class="btn btn-accent mt-3"><i class="bi bi-credit-card me-1"></i>Thanh toán ngay</a>
         }

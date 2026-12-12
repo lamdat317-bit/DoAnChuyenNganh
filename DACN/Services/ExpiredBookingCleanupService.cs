@@ -65,6 +65,7 @@ namespace DACN.Services
                 {
                     _logger.LogInformation("Đã tự hủy {Count} đơn hết giờ chơi mà chủ sân chưa xác nhận chuyển khoản.", unverified);
                 }
+                await lifecycle.CompleteFinishedMatchesAsync(stoppingToken);
                 await lifecycle.SendRemindersAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

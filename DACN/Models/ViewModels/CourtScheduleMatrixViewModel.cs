@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DACN.Models.DTOs;
+using DACN.Services;
 
 namespace DACN.Models.ViewModels
 {
@@ -28,6 +29,9 @@ namespace DACN.Models.ViewModels
         public string CourtName { get; set; } = string.Empty;
         public List<TimeSlotMatrixDto> Slots { get; set; } = new List<TimeSlotMatrixDto>();
         public int AvailableCount => Slots.Count(s => s.Availability == SlotAvailability.Available);
+
+        /// <summary>Các sân con dùng chung mặt sân với sân này (không đặt cùng giờ được).</summary>
+        public List<(int Id, string Name)> SharedCourts { get; set; } = new();
     }
 
     public class FacilityTimelineScheduleViewModel
@@ -37,7 +41,10 @@ namespace DACN.Models.ViewModels
         public List<TimeSpan> TimelineHours { get; set; } = new List<TimeSpan>();
         public Dictionary<int, List<Booking>> CourtBookings { get; set; } = new Dictionary<int, List<Booking>>();
 
-        /// <summary>Lịch bảo trì của từng sân con có giao với ngày đang xem.</summary>
+        /// <summary>Lịch bảo trì có giao với ngày đang xem của từng sân con (gồm cả sân dùng chung mặt sân).</summary>
         public Dictionary<int, List<CourtMaintenance>> CourtMaintenances { get; set; } = new Dictionary<int, List<CourtMaintenance>>();
+
+        /// <summary>Các sân con dùng chung mặt sân: đơn của sân này khóa giờ của sân kia.</summary>
+        public SharedCourtMap SharedCourts { get; set; } = SharedCourtMap.Empty;
     }
 }

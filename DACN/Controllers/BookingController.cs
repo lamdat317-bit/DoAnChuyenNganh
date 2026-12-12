@@ -229,6 +229,9 @@ namespace DACN.Controllers
                     return RedirectToAction(nameof(Index));
                 }
 
+                // Chủ cụm sân không đặt online ở sân của mình: trang chỉ dẫn sang Đặt tại quầy
+                ViewBag.IsFacilityOwner = !string.IsNullOrEmpty(currentUserId) && facilityOfCourt?.OwnerId == currentUserId;
+
                 var matrixViewModel = await _bookingService.GetCourtScheduleMatrixAsync(courtId, selectedDate);
                 return View(matrixViewModel);
             }
@@ -309,7 +312,8 @@ namespace DACN.Controllers
                         StartTime = s,
                         EndTime = e,
                         Note = dto.Note,
-                        SelectedServiceIds = dto.SelectedServiceIds
+                        SelectedServiceIds = dto.SelectedServiceIds,
+                        ServiceQuantities = dto.ServiceQuantities
                     });
                 }
                 if (dto.CourtId <= 0) dto.CourtId = items[0].CourtId;
@@ -363,11 +367,14 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(Confirmation), new { bookingId });
             }
 
-            // Đơn đã hủy / đã hoàn thành / quá hạn giữ chỗ (sẽ bị hủy ngay) thì không cho thanh toán nữa
+            // Đơn đã hủy / đã hoàn thành / quá hạn giữ chỗ (sẽ bị hủy ngay) / đã tới giờ chơi thì không thanh toán online nữa
             var check = await _bookingService.CheckPayableAsync(bookingId);
             if (!check.IsSuccess)
             {
                 TempData["ErrorMessage"] = check.Message;
+                // Đơn vẫn còn hiệu lực (trả tại quầy): về trang vé; đơn đã hủy: về lịch sân để đặt lại
+                if (check.Booking != null && check.Booking.Status != BookingStatus.Cancelled)
+                    return RedirectToAction(nameof(Confirmation), new { bookingId });
                 return RedirectToAction(nameof(Matrix), new { courtId = booking.CourtId, date = booking.BookingDate.ToString("yyyy-MM-dd") });
             }
 
@@ -432,7 +439,8 @@ namespace DACN.Controllers
                 paid = p.PaidAmount,
                 refund = p.RefundAmount,
                 paidText = Money.Vnd(p.PaidAmount),
-                refundText = Money.Vnd(p.RefundAmount)
+                refundText = Money.Vnd(p.RefundAmount),
+                movedServicesText = p.MovedServices > 0 ? Money.Vnd(p.MovedServices) : null
             });
         }
 
@@ -596,7 +604,17 @@ namespace DACN.Controllers
                 Comment = string.IsNullOrWhiteSpace(comment) ? null : comment,
                 CreatedAt = DateTime.UtcNow
             });
-            await _unitOfWork.CompleteAsync();
+            try
+            {
+                await _unitOfWork.CompleteAsync();
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
+            {
+                // Bấm gửi nhiều lần cùng lúc: chỉ mục duy nhất theo đơn giữ lại đúng 1 đánh giá
+                _unitOfWork.Context.ChangeTracker.Clear();
+                TempData["ErrorMessage"] = "Đơn đặt sân này đã được đánh giá rồi.";
+                return RedirectToAction(nameof(MyBookings));
+            }
 
             await _notifications.NotifyFacilityOwnerAsync(booking.Court.FacilityId,
                 $"Đánh giá mới {model.Rating}★ cho {booking.Court.Facility?.Name}",

@@ -246,6 +246,9 @@ namespace DACN.Migrations
                     b.Property<bool>("IsCounterBooking")
                         .HasColumnType("bit");
 
+                    b.Property<DateTime?>("NoShowAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Note")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -320,6 +323,43 @@ namespace DACN.Migrations
                         .HasDatabaseName("IX_Bookings_OverlapCheck");
 
                     b.ToTable("Bookings");
+                });
+
+            modelBuilder.Entity("DACN.Models.BookingLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Action")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ActorId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId", "Id");
+
+                    b.ToTable("BookingLogs");
                 });
 
             modelBuilder.Entity("DACN.Models.BookingPaymentProof", b =>
@@ -420,6 +460,24 @@ namespace DACN.Migrations
                     b.HasIndex("FacilityId");
 
                     b.ToTable("Courts");
+                });
+
+            modelBuilder.Entity("DACN.Models.CourtLink", b =>
+                {
+                    b.Property<int>("CourtId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LinkedCourtId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CourtId", "LinkedCourtId");
+
+                    b.HasIndex("LinkedCourtId");
+
+                    b.ToTable("CourtLinks", t =>
+                        {
+                            t.HasCheckConstraint("CK_CourtLinks_Order", "[CourtId] < [LinkedCourtId]");
+                        });
                 });
 
             modelBuilder.Entity("DACN.Models.CourtMaintenance", b =>
@@ -813,7 +871,8 @@ namespace DACN.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.HasIndex("MatchPostId", "UserId");
+                    b.HasIndex("MatchPostId", "UserId")
+                        .IsUnique();
 
                     b.ToTable("MatchJoinRequests");
                 });
@@ -868,6 +927,11 @@ namespace DACN.Migrations
 
                     b.Property<int>("PostType")
                         .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<int>("SkillLevel")
                         .HasColumnType("int");
@@ -1296,6 +1360,17 @@ namespace DACN.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("DACN.Models.BookingLog", b =>
+                {
+                    b.HasOne("DACN.Models.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+                });
+
             modelBuilder.Entity("DACN.Models.BookingPaymentProof", b =>
                 {
                     b.HasOne("DACN.Models.Booking", "Booking")
@@ -1335,6 +1410,25 @@ namespace DACN.Migrations
                         .IsRequired();
 
                     b.Navigation("Facility");
+                });
+
+            modelBuilder.Entity("DACN.Models.CourtLink", b =>
+                {
+                    b.HasOne("DACN.Models.Court", "Court")
+                        .WithMany()
+                        .HasForeignKey("CourtId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DACN.Models.Court", "LinkedCourt")
+                        .WithMany()
+                        .HasForeignKey("LinkedCourtId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Court");
+
+                    b.Navigation("LinkedCourt");
                 });
 
             modelBuilder.Entity("DACN.Models.CourtMaintenance", b =>

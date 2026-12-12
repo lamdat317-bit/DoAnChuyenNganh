@@ -37,6 +37,29 @@ namespace DACN.Services
         /// <summary>Thời điểm bắt đầu trận (giờ địa phương).</summary>
         public static DateTime StartsAt(this MatchPost p) => p.MatchDate.ToDateTime(TimeOnly.MinValue) + p.StartTime;
 
+        /// <summary>Thời điểm kết thúc trận (giờ địa phương).</summary>
+        public static DateTime EndsAt(this MatchPost p) => p.MatchDate.ToDateTime(TimeOnly.MinValue) + p.EndTime;
+
+        /// <summary>Trận đã qua giờ kết thúc (job nền chuyển trạng thái trễ vài giây nên xét cả giờ).</summary>
+        public static bool IsFinished(this MatchPost p, DateTime nowLocal) =>
+            !p.IsCancelled() && (p.Status == MatchPostStatus.Completed || p.EndsAt() <= nowLocal);
+
+        /// <summary>
+        /// Lý do đội trưởng KHÔNG được nhận thêm người / chốt đội; null nếu được.
+        /// </summary>
+        public static string? AcceptBlockReason(this MatchPost p, DateTime nowLocal)
+        {
+            if (p.IsCancelled())
+                return "Kèo này đã bị hủy vì đơn đặt sân đã hủy nên không thể nhận thêm người.";
+            if (p.StartsAt() <= nowLocal)
+                return "Kèo đã tới giờ thi đấu nên không thể nhận thêm người.";
+            return null;
+        }
+
+        /// <summary>Lý do KHÔNG được thay đổi danh sách đã chốt (cho rời đội, hủy chốt, tự rút lui); null nếu được.</summary>
+        public static string? LineupLockReason(this MatchPost p, DateTime nowLocal) =>
+            p.StartsAt() <= nowLocal ? "Kèo đã tới giờ thi đấu nên không thể thay đổi danh sách đã chốt." : null;
+
         /// <summary>
         /// Lý do đội trưởng KHÔNG được bấm Đóng / Mở lại kèo; null nếu được phép.
         /// - Kèo đã hủy (đơn đặt sân bị hủy) thì không mở lại được: không còn sân để chơi.

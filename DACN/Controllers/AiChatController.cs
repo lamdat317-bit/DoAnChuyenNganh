@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using DACN.Services.Assistant;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace DACN.Controllers
 {
@@ -12,6 +13,10 @@ namespace DACN.Controllers
     [Route("api/ai")]
     public class AiChatController : ControllerBase
     {
+        /// <summary>Tên chính sách giới hạn tần suất (cấu hình ở Program.cs).</summary>
+        public const string RateLimitPolicy = "ai-chat";
+        public const int MaxQuestionsPerMinute = 20;
+
         private readonly GeminiAssistant _assistant;
 
         public AiChatController(GeminiAssistant assistant)
@@ -20,6 +25,7 @@ namespace DACN.Controllers
         }
 
         [HttpPost("ask")]
+        [EnableRateLimiting(RateLimitPolicy)]
         public async Task<IActionResult> Ask([FromBody] ChatRequest? request)
         {
             // Khách chưa đăng nhập vẫn hỏi được; đã đăng nhập thì trả lời cả về đơn / ví của chính họ

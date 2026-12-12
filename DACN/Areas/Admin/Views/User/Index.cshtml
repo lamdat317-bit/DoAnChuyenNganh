@@ -121,7 +121,7 @@
                                         <button class="btn btn-light btn-sm" data-bs-toggle="dropdown"><i class="bi bi-three-dots"></i></button>
                                         <ul class="dropdown-menu dropdown-menu-end">
                                             <li class="dropdown-header">Đổi vai trò</li>
-                                            @foreach (var (role, label, icon) in new[] { (UserRole.Customer, "Khách hàng", "bi-person"), (UserRole.FacilityManager, "Quản lý sân", "bi-person-badge"), (UserRole.Owner, "Chủ sân", "bi-buildings") })
+                                            @foreach (var (role, label, icon) in new[] { (UserRole.Customer, "Khách hàng", "bi-person"), (UserRole.FacilityManager, "Quản lý sân", "bi-person-badge") })
                                             {
                                                 <li>
                                                     <form asp-action="ChangeRole" method="post" class="m-0">
@@ -156,7 +156,7 @@
         <div class="modal-content">
             <form asp-action="CreateManager" method="post">
                 <div class="modal-header">
-                    <h5 class="modal-title">Cấp tài khoản vận hành</h5>
+                    <h5 class="modal-title">Cấp tài khoản Quản lý sân</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                 </div>
                 <div class="modal-body">
@@ -166,14 +166,8 @@
                         <div class="col-5"><label class="form-label" for="cmPhone">Điện thoại</label><input type="tel" id="cmPhone" name="PhoneNumber" class="form-control" required /></div>
                     </div>
                     <div class="mb-3"><label class="form-label" for="cmPw">Mật khẩu ban đầu</label><input type="password" id="cmPw" name="Password" class="form-control" required minlength="6" placeholder="Tối thiểu 6 ký tự" /></div>
-                    <div class="mb-3">
-                        <label class="form-label" for="cmRole">Vai trò</label>
-                        <select name="Role" id="cmRole" class="form-select">
-                            <option value="@((int)UserRole.FacilityManager)" selected>Quản lý sân (chỉ vận hành cụm sân được giao)</option>
-                            <option value="@((int)UserRole.Owner)">Chủ sân (toàn quyền)</option>
-                        </select>
-                    </div>
-                    <div class="mb-1" id="cmFacilities">
+                    <input type="hidden" name="Role" value="@((int)UserRole.FacilityManager)" />
+                    <div class="mb-1">
                         <label class="form-label">Giao cụm sân</label>
                         @if (allFacilities.Count == 0)
                         {
@@ -225,12 +219,6 @@
 
 @section Scripts {
     <script>
-        const cmRole = document.getElementById('cmRole');
-        const cmFacilities = document.getElementById('cmFacilities');
-        const syncFacilities = () => cmFacilities.classList.toggle('d-none', cmRole.value !== '@((int)UserRole.FacilityManager)');
-        cmRole.addEventListener('change', syncFacilities);
-        syncFacilities();
-
         document.getElementById('deleteUserModal').addEventListener('show.bs.modal', function (e) {
             document.getElementById('deleteUserId').value = e.relatedTarget.dataset.id;
             document.getElementById('deleteUserName').textContent = e.relatedTarget.dataset.name;

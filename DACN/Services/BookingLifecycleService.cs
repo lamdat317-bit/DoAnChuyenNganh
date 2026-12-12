@@ -96,6 +96,20 @@ namespace DACN.Services
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BookingStatus.Completed), ct);
         }
 
+        /// <summary>Kèo đã qua giờ kết thúc → Đã đấu xong, để "Kèo của tôi" không còn hiện kèo cũ là đang tuyển.</summary>
+        public async Task<int> CompleteFinishedMatchesAsync(CancellationToken ct = default)
+        {
+            var now = DateTime.Now;
+            var today = DateOnly.FromDateTime(now);
+            var nowTime = now.TimeOfDay;
+
+            return await _context.MatchPosts
+                .Where(p => (p.Status == MatchPostStatus.Open || p.Status == MatchPostStatus.Full)
+                         && (p.Booking == null || p.Booking.Status != BookingStatus.Cancelled)
+                         && (p.MatchDate < today || (p.MatchDate == today && p.EndTime <= nowTime)))
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, MatchPostStatus.Completed), ct);
+        }
+
         public async Task<int> SendRemindersAsync(CancellationToken ct = default)
         {
             var now = DateTime.Now;
@@ -126,7 +140,7 @@ namespace DACN.Services
                 var minutes = (int)Math.Round((BookingRules.StartsAt(b) - now).TotalMinutes);
                 await _notifications.NotifyUserAsync(b.CustomerId,
                     $"Sắp tới giờ chơi: {b.Court?.Facility?.Name}",
-                    $"{b.Court?.Name} · {BookingRules.Hm(b.StartTime)}–{BookingRules.Hm(b.EndTime)} hôm nay (còn khoảng {minutes} phút). Địa chỉ: {b.Court?.Facility?.Address}",
+                    $"{b.Court?.Name} · {BookingRules.Hm(b.StartTime)}–{BookingRules.Hm(b.EndTime)} {BookingRules.DayText(b.BookingDate, now)}, còn khoảng {minutes} phút. Địa chỉ: {b.Court?.Facility?.Address}",
                     $"/Booking/Confirmation?bookingId={b.Id}", "bi-alarm", "amber", sendEmail: true);
             }
             return due.Count;

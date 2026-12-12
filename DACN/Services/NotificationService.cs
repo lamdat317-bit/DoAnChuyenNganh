@@ -31,13 +31,13 @@ namespace DACN.Services
     public class NotificationService : INotificationService
     {
         private readonly ApplicationDbContext _context;
-        private readonly IAppEmailSender _email;
+        private readonly EmailQueue _emails;
         private readonly ILogger<NotificationService> _logger;
 
-        public NotificationService(ApplicationDbContext context, IAppEmailSender email, ILogger<NotificationService> logger)
+        public NotificationService(ApplicationDbContext context, EmailQueue emails, ILogger<NotificationService> logger)
         {
             _context = context;
-            _email = email;
+            _emails = emails;
             _logger = logger;
         }
 
@@ -63,7 +63,7 @@ namespace DACN.Services
                     var email = await _context.Users.Where(u => u.Id == userId).Select(u => u.Email).FirstOrDefaultAsync();
                     if (!string.IsNullOrEmpty(email))
                     {
-                        await _email.SendAsync(email, title, EmailTemplate(title, message, url));
+                        _emails.Enqueue(email, title, EmailTemplate(title, message, url)); // gửi ở job nền, không bắt người dùng chờ
                     }
                 }
             }

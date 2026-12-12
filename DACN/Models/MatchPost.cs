@@ -114,6 +114,10 @@ namespace DACN.Models
         [Display(Name = "Ngày tạo")]
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+        /// <summary>Khóa lạc quan: hai lượt duyệt cùng lúc thì lượt sau bị từ chối, không nhận quá số người.</summary>
+        [Timestamp]
+        public byte[]? RowVersion { get; set; }
+
         // Navigation Properties
         public virtual ICollection<MatchJoinRequest> JoinRequests { get; set; } = new List<MatchJoinRequest>();
     }

@@ -196,6 +196,11 @@ namespace DACN.Data
                 }
                 await context.SaveChangesAsync();
 
+                // Sân "(ghép)" được ghép từ các sân còn lại của cụm nên dùng chung mặt sân với chúng
+                foreach (var combined in courts.Where(c => c.Name.Contains("(ghép)")))
+                    foreach (var part in courts.Where(c => c.Id != combined.Id))
+                        context.CourtLinks.Add(CourtLink.Between(combined.Id, part.Id));
+
                 for (int i = 0; i < courts.Count; i++)
                 {
                     var cs = spec.Courts[i];

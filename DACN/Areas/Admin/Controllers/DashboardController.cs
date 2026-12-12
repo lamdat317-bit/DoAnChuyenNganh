@@ -47,6 +47,8 @@ namespace DACN.Areas.Admin.Controllers
 
             var today = DateOnly.FromDateTime(DateTime.Today);
             var monthStart = new DateOnly(today.Year, today.Month, 1);
+            var nextMonth = monthStart.AddMonths(1); // đơn đặt trước cho tháng sau không tính vào tháng này
+            var thisMonth = bookings.Where(b => b.BookingDate >= monthStart && b.BookingDate < nextMonth).ToList();
             var reviews = facilities.SelectMany(f => f.Reviews).ToList();
             var facilityById = facilities.ToDictionary(f => f.Id);
 
@@ -58,8 +60,8 @@ namespace DACN.Areas.Admin.Controllers
                 TotalFacilities = facilities.Count,
                 TotalCourts = facilities.Sum(f => f.Courts.Count),
                 TotalBookings = bookings.Count,
-                BookingsThisMonth = bookings.Count(b => b.BookingDate >= monthStart),
-                RevenueThisMonth = bookings.Where(b => b.BookingDate >= monthStart).Where(IsRevenue).Sum(BookingRules.RevenueOf),
+                BookingsThisMonth = thisMonth.Count,
+                RevenueThisMonth = thisMonth.Where(IsRevenue).Sum(BookingRules.RevenueOf),
                 RevenueAllTime = bookings.Where(IsRevenue).Sum(BookingRules.RevenueOf),
                 TotalReviews = reviews.Count,
                 AverageRating = reviews.Count > 0 ? reviews.Average(r => r.Rating) : 0

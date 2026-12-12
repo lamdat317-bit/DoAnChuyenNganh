@@ -19,8 +19,14 @@ namespace DACN.Services
         public static MaintenanceResult Fail(string message) => new(false, message, 0, new List<Booking>());
     }
 
+    /// <summary>Kết quả khai báo sân dùng chung mặt sân, kèm các cặp đơn đã đặt trước đó đang trùng giờ nhau.</summary>
+    public record SharedCourtsResult(bool Success, string Message, List<(Booking A, Booking B)> Conflicts)
+    {
+        public static SharedCourtsResult Fail(string message) => new(false, message, new List<(Booking, Booking)>());
+    }
+
     /// <summary>
-    /// Nghiệp vụ vận hành sân con của chủ sân: lịch bảo trì và chuyển đơn sang sân con khác.
+    /// Nghiệp vụ vận hành sân con của chủ sân: lịch bảo trì, sân dùng chung mặt sân và chuyển đơn sang sân con khác.
     /// </summary>
     public interface ICourtOperationsService
     {
@@ -28,13 +34,25 @@ namespace DACN.Services
         /// Chuyển 1 đơn còn hiệu lực sang sân con khác CÙNG cụm sân, giữ nguyên ngày giờ, tiền và mã vé.
         /// Sân đích phải đang hoạt động, không có đơn khác và không bảo trì trong khung giờ đó.
         /// </summary>
-        Task<BookingResult> TransferBookingAsync(int bookingId, int targetCourtId, string? reason = null);
+        Task<BookingResult> TransferBookingAsync(int bookingId, int targetCourtId, string? reason = null, string? actorId = null);
 
-        /// <summary>Các sân con đang hoạt động của cụm còn trống (không có đơn, không bảo trì) trong khoảng giờ.</summary>
-        Task<List<Court>> GetFreeCourtsAsync(int facilityId, DateOnly date, TimeSpan start, TimeSpan end, int? excludeCourtId = null);
+        /// <summary>
+        /// Các sân con đang hoạt động mà đơn <paramref name="booking"/> chuyển sang được: cùng giờ không có đơn khác
+        /// và không bảo trì, tính cả sân dùng chung mặt sân.
+        /// </summary>
+        Task<List<Court>> GetFreeCourtsAsync(int facilityId, Booking booking);
 
-        /// <summary>Các đơn còn hiệu lực, chưa kết thúc của sân trùng khoảng thời gian [from, to).</summary>
-        Task<List<Booking>> GetAffectedBookingsAsync(int courtId, DateTime from, DateTime to);
+        /// <summary>
+        /// Các đơn còn hiệu lực, chưa kết thúc của sân trùng khoảng thời gian [from, to).
+        /// <paramref name="includeShared"/>: tính cả đơn ở sân dùng chung mặt sân (sân bảo trì thì các sân đó cũng không chơi được).
+        /// </summary>
+        Task<List<Booking>> GetAffectedBookingsAsync(int courtId, DateTime from, DateTime to, bool includeShared);
+
+        /// <summary>
+        /// Khai báo các sân dùng chung mặt sân với <paramref name="courtId"/> (thay toàn bộ khai báo cũ của sân này).
+        /// Từ đó hai sân không nhận đơn trùng giờ; các đơn đã trùng từ trước được trả về để nhân viên xử lý.
+        /// </summary>
+        Task<SharedCourtsResult> SetSharedCourtsAsync(int courtId, IEnumerable<int> sharedCourtIds);
 
         /// <summary>
         /// Tạo lịch bảo trì cho sân con. Nếu <paramref name="autoTransfer"/> = true, các đơn bị trùng được tự động
@@ -64,7 +82,7 @@ namespace DACN.Services
 
         // ============================ Chuyển sân ============================
 
-        public async Task<BookingResult> TransferBookingAsync(int bookingId, int targetCourtId, string? reason = null)
+        public async Task<BookingResult> TransferBookingAsync(int bookingId, int targetCourtId, string? reason = null, string? actorId = null)
         {
             var booking = await _unitOfWork.Bookings.Query()
                 .Include(b => b.Court).ThenInclude(c => c!.Facility)
@@ -94,12 +112,16 @@ namespace DACN.Services
             var oldCourt = booking.Court;
             var when = $"{booking.BookingDate:dd/MM/yyyy} {BookingRules.Hm(booking.StartTime)}–{BookingRules.Hm(booking.EndTime)}";
 
+            var matchPlayers = new List<(int PostId, string Title, string UserId)>();
             await using var transaction = await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
-                if (await _unitOfWork.Bookings.HasOverlappingBookingAsync(target.Id, booking.BookingDate, booking.StartTime, booking.EndTime, excludeBookingId: booking.Id))
+                var overlap = await _unitOfWork.Bookings.FindOverlappingBookingAsync(target.Id, booking.BookingDate, booking.StartTime, booking.EndTime, excludeBookingId: booking.Id);
+                if (overlap != null)
                 {
-                    return BookingResult.Failure($"{target.Name} đã có đơn khác lúc {when}.");
+                    return BookingResult.Failure(overlap.CourtId == target.Id
+                        ? $"{target.Name} đã có đơn khác lúc {when}."
+                        : $"Không chuyển sang {target.Name} được: {overlap.CourtName} dùng chung mặt sân đang có đơn #BK-{overlap.BookingId} lúc {when}.");
                 }
 
                 var maintenance = await _unitOfWork.Bookings.FindMaintenanceAsync(target.Id, booking.BookingDate, booking.StartTime, booking.EndTime);
@@ -114,13 +136,19 @@ namespace DACN.Services
                 booking.CourtId = target.Id;
                 booking.TransferNote = note.Length > 300 ? note[..300] : note;
 
-                // Kèo ghép đội tạo từ đơn này: cập nhật tên sân cho người chơi khác
-                var posts = await _unitOfWork.Context.MatchPosts.Where(p => p.BookingId == booking.Id).ToListAsync();
+                // Kèo ghép đội tạo từ đơn này: cập nhật tên sân, và báo cho người đã được nhận / đang chờ duyệt
+                var posts = await _unitOfWork.Context.MatchPosts.Include(p => p.JoinRequests).Where(p => p.BookingId == booking.Id).ToListAsync();
                 foreach (var p in posts)
                 {
-                    p.VenueName = $"{target.Name} - {oldCourt.Facility?.Name}";
+                    var venue = $"{target.Name} - {oldCourt.Facility?.Name}";
+                    p.VenueName = venue.Length > 255 ? venue[..255] : venue;
+                    if (p.Status is not (MatchPostStatus.Open or MatchPostStatus.Full)) continue;
+                    matchPlayers.AddRange(p.JoinRequests.Where(r => r.Status != JoinRequestStatus.Rejected && r.UserId != booking.CustomerId)
+                        .Select(r => (p.Id, p.Title, r.UserId)));
                 }
 
+                await BookingAudit.AddAsync(_unitOfWork.Context, booking.Id, actorId, BookingLogAction.CourtTransferred,
+                    $"{oldCourt.Name} → {target.Name}" + (string.IsNullOrWhiteSpace(reason) ? "" : $" · {reason.Trim()}"));
                 await _unitOfWork.CompleteAsync();
                 await transaction.CommitAsync();
             }
@@ -150,30 +178,99 @@ namespace DACN.Services
                 }
             }
 
+            foreach (var player in matchPlayers)
+            {
+                await _notifications.NotifyUserAsync(player.UserId, $"Kèo \"{player.Title}\" đổi sang {target.Name}",
+                    $"{oldCourt.Facility?.Name} · {when}: trận chuyển từ {oldCourt.Name} sang {target.Name}. Giờ chơi giữ nguyên.",
+                    $"/Teamwork/Detail/{player.PostId}", "bi-arrow-left-right", "blue", sendEmail: true);
+            }
+
             return BookingResult.Success(booking, $"Đã chuyển đơn #BK-{booking.Id} từ {oldCourt.Name} sang {target.Name} ({when}).");
         }
 
-        public async Task<List<Court>> GetFreeCourtsAsync(int facilityId, DateOnly date, TimeSpan start, TimeSpan end, int? excludeCourtId = null)
+        public async Task<List<Court>> GetFreeCourtsAsync(int facilityId, Booking booking)
         {
+            var date = booking.BookingDate;
             var courts = await _unitOfWork.Courts.Query().AsNoTracking()
-                .Where(c => c.FacilityId == facilityId && c.IsActive && (!excludeCourtId.HasValue || c.Id != excludeCourtId.Value))
+                .Where(c => c.FacilityId == facilityId && c.IsActive && c.Id != booking.CourtId)
                 .OrderBy(c => c.Name)
                 .ToListAsync();
             if (courts.Count == 0) return courts;
 
+            var shared = await SharedCourtMap.LoadAsync(_unitOfWork.Context, facilityId);
             var bookings = await _unitOfWork.Bookings.GetBookingsByFacilityAndDateAsync(facilityId, date);
-            var maintenances = await _unitOfWork.Bookings.GetMaintenancesForDateAsync(courts.Select(c => c.Id), date);
+            var maintenances = await _unitOfWork.Bookings.GetMaintenancesForDateAsync(shared.Expand(courts.Select(c => c.Id)), date);
 
             return courts
-                .Where(c => !bookings.Any(b => b.CourtId == c.Id && b.StartTime < end && start < b.EndTime))
-                .Where(c => BookingRules.FindMaintenance(maintenances.Where(m => m.CourtId == c.Id), date, start, end) == null)
+                .Where(c => !bookings.Any(b => b.Id != booking.Id && shared.SameGround(b.CourtId, c.Id)
+                                               && b.StartTime < booking.EndTime && booking.StartTime < b.EndTime))
+                .Where(c => BookingRules.FindMaintenance(maintenances.Where(m => shared.SameGround(m.CourtId, c.Id)), date, booking.StartTime, booking.EndTime) == null)
                 .ToList();
+        }
+
+        // ============================ Sân dùng chung mặt sân ============================
+
+        public async Task<SharedCourtsResult> SetSharedCourtsAsync(int courtId, IEnumerable<int> sharedCourtIds)
+        {
+            var db = _unitOfWork.Context;
+            var court = await _unitOfWork.Courts.Query().AsNoTracking().FirstOrDefaultAsync(c => c.Id == courtId);
+            if (court == null) return SharedCourtsResult.Fail("Sân con không tồn tại.");
+
+            var ids = sharedCourtIds.Where(id => id != courtId).Distinct().ToList();
+            var others = await _unitOfWork.Courts.Query().AsNoTracking()
+                .Where(c => ids.Contains(c.Id) && c.FacilityId == court.FacilityId)
+                .OrderBy(c => c.Name)
+                .ToListAsync();
+            if (others.Count != ids.Count) return SharedCourtsResult.Fail("Chỉ ghép được các sân con trong cùng một cụm sân.");
+
+            await using (var transaction = await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable))
+            {
+                try
+                {
+                    await AppLock.AcquireAsync(db, $"court-links:{court.FacilityId}");
+                    var current = await db.CourtLinks.Where(l => l.CourtId == courtId || l.LinkedCourtId == courtId).ToListAsync();
+                    var currentIds = current.Select(l => l.CourtId == courtId ? l.LinkedCourtId : l.CourtId).ToHashSet();
+                    db.CourtLinks.RemoveRange(current.Where(l => !ids.Contains(l.CourtId == courtId ? l.LinkedCourtId : l.CourtId)));
+                    db.CourtLinks.AddRange(ids.Where(id => !currentIds.Contains(id)).Select(id => CourtLink.Between(courtId, id)));
+                    await _unitOfWork.CompleteAsync();
+                    await transaction.CommitAsync();
+                }
+                catch (Exception ex) when (IsConcurrencyConflict(ex))
+                {
+                    db.ChangeTracker.Clear();
+                    _logger.LogWarning(ex, "Xung đột khi lưu sân dùng chung mặt sân của sân {CourtId}", courtId);
+                    return SharedCourtsResult.Fail("Sân đang có đơn được đặt cùng lúc. Vui lòng thử lại.");
+                }
+            }
+
+            var conflicts = new List<(Booking A, Booking B)>();
+            if (ids.Count > 0)
+            {
+                var bookings = await GetAffectedBookingsAsync(courtId, DateTime.Now, DateTime.Now.AddYears(1), includeShared: true);
+                foreach (var a in bookings.Where(b => b.CourtId == courtId))
+                    conflicts.AddRange(bookings
+                        .Where(b => b.CourtId != courtId && b.BookingDate == a.BookingDate && b.StartTime < a.EndTime && a.StartTime < b.EndTime)
+                        .Select(b => (a, b)));
+            }
+
+            return new SharedCourtsResult(true, ids.Count == 0
+                ? $"{court.Name} không còn dùng chung mặt sân với sân nào, nhận đặt độc lập."
+                : $"{court.Name} dùng chung mặt sân với {string.Join(", ", others.Select(o => o.Name))}: các sân này không nhận đơn trùng giờ với nhau.", conflicts);
         }
 
         // ============================ Bảo trì ============================
 
-        public async Task<List<Booking>> GetAffectedBookingsAsync(int courtId, DateTime from, DateTime to)
+        public async Task<List<Booking>> GetAffectedBookingsAsync(int courtId, DateTime from, DateTime to, bool includeShared)
         {
+            var courtIds = new List<int> { courtId };
+            if (includeShared)
+            {
+                courtIds.AddRange(await _unitOfWork.Context.CourtLinks.AsNoTracking()
+                    .Where(l => l.CourtId == courtId || l.LinkedCourtId == courtId)
+                    .Select(l => l.CourtId == courtId ? l.LinkedCourtId : l.CourtId)
+                    .ToListAsync());
+            }
+
             var fromDate = DateOnly.FromDateTime(from);
             var toDate = DateOnly.FromDateTime(to);
             var threshold = BookingRules.HoldThreshold(DateTime.UtcNow);
@@ -181,7 +278,7 @@ namespace DACN.Services
             var candidates = await _unitOfWork.Bookings.Query().AsNoTracking()
                 .Include(b => b.Court)
                 .Where(BookingRules.IsActive(threshold))
-                .Where(b => b.CourtId == courtId && b.Status != BookingStatus.Completed
+                .Where(b => courtIds.Contains(b.CourtId) && b.Status != BookingStatus.Completed
                             && b.BookingDate >= fromDate && b.BookingDate <= toDate)
                 .OrderBy(b => b.BookingDate).ThenBy(b => b.StartTime)
                 .ToListAsync();
@@ -225,8 +322,8 @@ namespace DACN.Services
             _unitOfWork.Context.CourtMaintenances.Add(maintenance);
             await _unitOfWork.CompleteAsync();
 
-            // Các đơn đang đặt sân này trong lúc bảo trì
-            var affected = await GetAffectedBookingsAsync(courtId, startAt, endAt);
+            // Các đơn đang đặt sân này (hoặc sân dùng chung mặt sân) trong lúc bảo trì
+            var affected = await GetAffectedBookingsAsync(courtId, startAt, endAt, includeShared: true);
             int moved = 0;
             var unresolved = new List<Booking>();
             var movedLines = new List<string>();
@@ -239,11 +336,11 @@ namespace DACN.Services
                     continue;
                 }
 
-                var free = await GetFreeCourtsAsync(court.FacilityId, b.BookingDate, b.StartTime, b.EndTime, excludeCourtId: courtId);
+                var free = await GetFreeCourtsAsync(court.FacilityId, b);
                 BookingResult? result = null;
                 foreach (var target in free)
                 {
-                    result = await TransferBookingAsync(b.Id, target.Id, $"{court.Name} bảo trì" + (cleanReason == null ? "" : $": {cleanReason}"));
+                    result = await TransferBookingAsync(b.Id, target.Id, $"{court.Name} bảo trì" + (cleanReason == null ? "" : $": {cleanReason}"), userId);
                     if (result.IsSuccess)
                     {
                         moved++;

@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Mail;
+using System.Threading;
 using System.Threading.Tasks;
 using DACN.Data;
 using DACN.Models;
@@ -28,6 +29,9 @@ namespace DACN.Services
     /// </summary>
     public class SmtpEmailSender : IAppEmailSender
     {
+        /// <summary>Chờ máy chủ mail tối đa ngần này; quá hạn thì ngắt kết nối và ghi lỗi.</summary>
+        public static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(15);
+
         private readonly ApplicationDbContext _context;
         private readonly IConfiguration _config;
         private readonly ILogger<SmtpEmailSender> _logger;
@@ -86,10 +90,9 @@ namespace DACN.Services
                         EnableSsl = s.EnableSsl,
                         DeliveryMethod = SmtpDeliveryMethod.Network,
                         UseDefaultCredentials = false,
-                        Credentials = s.User != null ? new NetworkCredential(s.User, s.Password) : null,
-                        Timeout = 15000
+                        Credentials = s.User != null ? new NetworkCredential(s.User, s.Password) : null
                     };
-                    await client.SendMailAsync(message);
+                    await SendWithTimeoutAsync(client, message);
                     log.Sent = true;
                 }
                 catch (Exception ex)
@@ -102,6 +105,26 @@ namespace DACN.Services
             LastError = log.Sent ? null : log.Error;
             await _context.SaveChangesAsync();
             return log.Sent;
+        }
+
+        /// <summary>
+        /// SmtpClient.Timeout chỉ áp dụng cho hàm Send đồng bộ, SendMailAsync bỏ qua nó: máy chủ nhận kết nối rồi im lặng
+        /// thì chờ mãi mãi. Vì vậy phải tự hủy sau <see cref="SendTimeout"/>.
+        /// </summary>
+        private static async Task SendWithTimeoutAsync(SmtpClient client, MailMessage message)
+        {
+            using var cts = new CancellationTokenSource(SendTimeout);
+            var sending = client.SendMailAsync(message, cts.Token);
+            try
+            {
+                // WaitAsync: vẫn thoát ra được nếu SmtpClient không phản hồi lệnh hủy
+                await sending.WaitAsync(SendTimeout + TimeSpan.FromSeconds(1));
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+            {
+                _ = sending.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // lỗi tới sau thì bỏ qua
+                throw new TimeoutException($"Máy chủ mail không phản hồi sau {SendTimeout.TotalSeconds:0} giây.", ex);
+            }
         }
     }
 }

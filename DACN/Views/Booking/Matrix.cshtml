@@ -5,6 +5,7 @@
     var today = DateOnly.FromDateTime(DateTime.Today);
     var vi = new System.Globalization.CultureInfo("vi-VN");
     var isAuth = User.Identity?.IsAuthenticated == true;
+    var isFacilityOwner = ViewBag.IsFacilityOwner == true;
     var returnUrl = Url.Action("Matrix", "Booking", new { courtId = Model.CourtId, date = Model.SelectedDate.ToString("yyyy-MM-dd") });
     var rows = Model.Courts.Any()
         ? Model.Courts
@@ -105,12 +106,16 @@
                         </div>
                         @foreach (var row in rows)
                         {
-                            <div class="court-matrix @(row.CourtId == Model.CourtId ? "is-focus" : "")" id="court-@row.CourtId" data-court-id="@row.CourtId" data-court-name="@row.CourtName">
+                            <div class="court-matrix @(row.CourtId == Model.CourtId ? "is-focus" : "")" id="court-@row.CourtId" data-court-id="@row.CourtId" data-court-name="@row.CourtName" data-shared="@string.Join(",", row.SharedCourts.Select(s => s.Id))">
                                 <div class="court-matrix-head">
                                     <div class="d-flex align-items-center gap-2 min-w-0">
                                         <span class="icon-bubble sm green"><i class="bi bi-grid-3x3-gap"></i></span>
                                         <span class="fw-bold text-ink text-truncate">@row.CourtName</span>
                                         <span class="small text-muted text-nowrap">@row.AvailableCount trống</span>
+                                        @if (row.SharedCourts.Any())
+                                        {
+                                            <span class="small text-muted text-truncate" title="Các sân này dùng chung mặt sân nên không đặt cùng giờ được"><i class="bi bi-intersect me-1"></i>Chung mặt sân với @string.Join(", ", row.SharedCourts.Select(s => s.Name))</span>
+                                        }
                                     </div>
                                     @if (multiCourt)
                                     {
@@ -144,7 +149,7 @@
                                              data-end="@DACN.Services.BookingRules.Hm(slot.EndTime)"
                                              data-price="@slot.Price"
                                              data-available="@isAvailable.ToString().ToLower()"
-                                             title="@(slot.Availability == SlotAvailability.Maintenance ? slot.MaintenanceReason : null)"
+                                             title="@(slot.Availability == SlotAvailability.Maintenance ? slot.MaintenanceReason : slot.SharedCourtName != null ? $"{slot.SharedCourtName} dùng chung mặt sân đang có người đặt" : null)"
                                              tabindex="@(isAvailable ? "0" : null)" role="@(isAvailable ? "button" : null)">
                                             <div class="slot-time">@slot.TimeLabel</div>
                                             <div class="slot-price">@if (slot.IsPeakHour && isAvailable) {<i class="bi bi-lightning-charge-fill text-warning me-1" title="Giờ cao điểm"></i>}@if (slot.Availability == SlotAvailability.Maintenance) {<i class="bi bi-tools me-1"></i>}@(isAvailable ? $"{slot.Price:N0}đ" : status)</div>
@@ -176,16 +181,21 @@
                         </div>
                         <ul class="list-unstyled small mb-0 mt-2" id="selectedList"></ul>
 
-                        @if (isAuth)
+                        @if (isFacilityOwner)
+                        {
+                            <div class="alert alert-info small mt-3 mb-3"><i class="bi bi-info-circle me-1"></i>Đây là cụm sân của bạn. Tiền đặt online chuyển vào chính ví của bạn nên không đặt online được, hãy dùng Đặt tại quầy trong Bảng lịch.</div>
+                            <a asp-area="Owner" asp-controller="Facility" asp-action="ScheduleBoard" asp-route-facilityId="@Model.FacilityId" asp-route-date="@Model.SelectedDate.ToString("yyyy-MM-dd")" class="btn btn-primary w-100"><i class="bi bi-calendar-week me-1"></i>Mở Bảng lịch</a>
+                        }
+                        else if (isAuth)
                         {
                             <div class="mt-3">
                                 <label class="form-label" for="inputCustomerName">Họ và tên <span class="text-danger">*</span></label>
-                                <input type="text" name="CustomerName" id="inputCustomerName" class="form-control" placeholder="VD: Nguyễn Văn An" required
+                                <input type="text" name="CustomerName" id="inputCustomerName" class="form-control" maxlength="100" placeholder="VD: Nguyễn Văn An" required
                                        value="@(ViewBag.CurrentUserFullName ?? "")" />
                             </div>
                             <div class="mt-2">
                                 <label class="form-label" for="inputCustomerPhone">Số điện thoại <span class="text-danger">*</span></label>
-                                <input type="tel" name="CustomerPhone" id="inputCustomerPhone" class="form-control" placeholder="VD: 0912345678" required pattern="[0-9]{9,12}"
+                                <input type="tel" name="CustomerPhone" id="inputCustomerPhone" class="form-control" maxlength="20" placeholder="VD: 0912345678" required pattern="[0-9]{9,12}"
                                        value="@(ViewBag.CurrentUserPhone ?? "")" />
                             </div>
 
@@ -201,7 +211,11 @@
                                                     <input class="form-check-input service-check" type="checkbox" name="SelectedServiceIds" value="@s.Id" data-price="@s.Price" id="svc-@s.Id">
                                                     <label class="form-check-label small ms-1" for="svc-@s.Id">@s.Name</label>
                                                 </div>
-                                                <span class="small text-muted">+@s.Price.ToString("N0")đ</span>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <span class="small text-muted text-nowrap">+@s.Price.ToString("N0")đ</span>
+                                                    <span class="small text-muted">×</span>
+                                                    <input class="form-control form-control-sm service-qty" type="number" name="ServiceQuantities[@s.Id]" value="1" min="1" max="@DACN.Services.BookingRules.MaxServiceQuantity" step="1" required disabled data-for="svc-@s.Id" style="width:64px" aria-label="Số lượng @s.Name" />
+                                                </div>
                                             </div>
                                         }
                                     </div>
@@ -210,7 +224,7 @@
 
                             <div class="mt-3">
                                 <label class="form-label" for="noteInput">Ghi chú <span class="text-muted fw-normal">(tùy chọn)</span></label>
-                                <textarea name="Note" id="noteInput" class="form-control" rows="2" placeholder="VD: Cần mượn áo pitch, bóng..."></textarea>
+                                <textarea name="Note" id="noteInput" class="form-control" rows="2" maxlength="500" placeholder="VD: Cần mượn áo pitch, bóng..."></textarea>
                             </div>
 
                             <div class="d-flex justify-content-between align-items-center p-3 rounded-3 my-3" style="background: var(--brand-50); border: 1px solid var(--brand-100);">
@@ -278,6 +292,17 @@
                 return true;
             }
 
+            // Sân dùng chung mặt sân (vd sân 7 ghép từ 2 sân 5) không chọn trùng giờ nhau: trả về tên sân bị trùng
+            function sharedClash(sec, r) {
+                const start = sec._cards[r.from].dataset.start, end = sec._cards[r.to].dataset.end;
+                const shared = (sec.dataset.shared || '').split(',').filter(Boolean);
+                const other = sections.find(function (o) {
+                    const x = ranges.get(o.dataset.courtId);
+                    return x && shared.includes(o.dataset.courtId) && o._cards[x.from].dataset.start < end && start < o._cards[x.to].dataset.end;
+                });
+                return other ? other.dataset.courtName : null;
+            }
+
             function rangePrice(cards, r) {
                 let p = 0;
                 for (let i = r.from; i <= r.to; i++) p += parseFloat(cards[i].dataset.price || 0);
@@ -326,7 +351,11 @@
                 }
 
                 let servicesTotal = 0;
-                serviceChecks.forEach(chk => { if (chk.checked) servicesTotal += parseFloat(chk.getAttribute('data-price') || 0); });
+                serviceChecks.forEach(chk => {
+                    const qty = document.querySelector('.service-qty[data-for="' + chk.id + '"]');
+                    qty.disabled = !chk.checked; // dịch vụ không chọn thì không gửi số lượng
+                    if (chk.checked) servicesTotal += parseFloat(chk.getAttribute('data-price') || 0) * Math.max(1, parseInt(qty.value, 10) || 1);
+                });
                 if (totalPriceDisplay) totalPriceDisplay.textContent = fmt(parts.length ? courtTotal + servicesTotal : servicesTotal);
 
                 if (btnSubmitBooking) {
@@ -352,7 +381,8 @@
                 const cards = sec._cards;
                 const key = sec.dataset.courtId;
                 const idx = cards.indexOf(card);
-                let range = ranges.get(key) || null;
+                // Làm việc trên bản sao: lựa chọn cũ giữ nguyên nếu lựa chọn mới không hợp lệ
+                let range = ranges.has(key) ? Object.assign({}, ranges.get(key)) : null;
                 if (!range && ranges.size >= MAX_COURTS) { showError('Mỗi lần đặt tối đa ' + MAX_COURTS + ' sân.'); return; }
 
                 if (!range) {
@@ -370,16 +400,15 @@
                 }
 
                 hideError();
-                if (range && range.to - range.from + 1 > MAX_SLOTS) {
+                const tooLong = range && range.to - range.from + 1 > MAX_SLOTS;
+                if (tooLong) {
                     if (idx === range.to) range.from = range.to - MAX_SLOTS + 1; else range.to = range.from + MAX_SLOTS - 1;
-                    ranges.set(key, range);
-                    remember(sec);
-                    render();
-                    showError('Mỗi sân đặt tối đa ' + MAX_SLOTS + ' khung giờ liên tiếp.');
-                    return;
                 }
+                const clash = range && sharedClash(sec, range);
+                if (clash) { showError(sec.dataset.courtName + ' và ' + clash + ' dùng chung mặt sân nên không đặt cùng giờ được.'); return; }
                 if (range) { ranges.set(key, range); remember(sec); } else { ranges.delete(key); }
                 render();
+                if (tooLong) showError('Mỗi sân đặt tối đa ' + MAX_SLOTS + ' khung giờ liên tiếp.');
             }
 
             sections.forEach(function (sec) {
@@ -398,6 +427,8 @@
                         return;
                     }
                     if (!ranges.has(sec.dataset.courtId) && ranges.size >= MAX_COURTS) { showError('Mỗi lần đặt tối đa ' + MAX_COURTS + ' sân.'); return; }
+                    const clash = sharedClash(sec, { from: from, to: to });
+                    if (clash) { showError(sec.dataset.courtName + ' và ' + clash + ' dùng chung mặt sân nên không đặt cùng giờ được.'); return; }
                     hideError();
                     ranges.set(sec.dataset.courtId, { from: from, to: to });
                     render();
@@ -414,6 +445,7 @@
             });
 
             serviceChecks.forEach(chk => chk.addEventListener('change', render));
+            document.querySelectorAll('.service-qty').forEach(q => q.addEventListener('input', render));
 
             if (bookingForm && btnSubmitBooking) {
                 bookingForm.addEventListener('submit', function (e) {

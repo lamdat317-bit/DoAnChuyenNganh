@@ -25,7 +25,6 @@ namespace DACN.Models.ViewModels
         public string CostSharingNote { get; set; } = string.Empty;
         public MatchPostStatus Status { get; set; }
         public string CreatorName { get; set; } = string.Empty;
-        public string CreatorPhone { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; }
         public int MissingSlots => Math.Max(0, TotalSlots - CurrentSlots);
         public int ProgressPercent => TotalSlots > 0 ? (int)((float)CurrentSlots / TotalSlots * 100) : 0;

@@ -100,16 +100,19 @@
                 var justDone = already && justCheckedIn; // vừa check-in xong ở lượt này, không phải vé bị dùng lại
                 var isToday = booking.BookingDate == today;
                 var startAt = BookingRules.StartsAt(booking);
-                var endAt = booking.BookingDate.ToDateTime(TimeOnly.FromTimeSpan(booking.EndTime));
+                var endAt = BookingRules.EndsAt(booking); // ca kết thúc lúc 24:00 không đổi sang TimeOnly được
                 var isPaid = booking.PaymentStatus == PaymentStatus.Paid;
                 var tone = isCancelled ? "is-bad" : justDone ? "is-ok" : already ? "is-warn" : (!isToday || !isPaid) ? "is-warn" : "is-ok";
 
+                // Sai ngày thì không cho check-in (cùng quy tắc với server), các trường hợp còn lại chỉ cảnh báo
+                var blockReason = isCancelled || already ? null : BookingRules.GetCheckInBlockReason(booking, DateTime.Now);
+                if (blockReason != null) { tone = "is-bad"; }
+
                 var warnings = new List<string>();
-                if (!isCancelled && !already)
+                if (!isCancelled && !already && blockReason == null)
                 {
-                    if (booking.BookingDate < today) warnings.Add($"Vé này của ngày {booking.BookingDate:dd/MM/yyyy} (đã qua).");
-                    else if (booking.BookingDate > today) warnings.Add($"Vé này của ngày {booking.BookingDate:dd/MM/yyyy}, chưa phải hôm nay.");
-                    else if (DateTime.Now > endAt) warnings.Add("Đã quá giờ kết thúc của vé.");
+                    if (booking.NoShowAt != null) warnings.Add("Đơn đã được ghi nhận khách không đến. Check-in sẽ bỏ ghi nhận này.");
+                    if (DateTime.Now > endAt) warnings.Add("Đã quá giờ kết thúc của vé.");
                     else if (startAt - DateTime.Now > TimeSpan.FromMinutes(60)) warnings.Add($"Khách đến sớm: còn {(int)(startAt - DateTime.Now).TotalMinutes} phút nữa mới tới giờ chơi.");
                     if (booking.PaymentStatus == PaymentStatus.AwaitingVerification) warnings.Add("Khách đã gửi biên lai nhưng bạn chưa xác nhận thanh toán. Kiểm tra tiền đã về trước khi cho vào sân.");
                     else if (booking.PaymentStatus == PaymentStatus.Unpaid) warnings.Add($"Đơn CHƯA thanh toán. Thu {booking.TotalAmount:N0}đ tại quầy.");
@@ -128,6 +131,10 @@
                         else if (already)
                         {
                             <i class="bi bi-exclamation-triangle-fill"></i><div><div class="fw-bold fs-5">Vé đã được check-in trước đó</div><div class="small">Lúc @booking.CheckedInAt!.Value.ToLocalTime().ToString("HH:mm dd/MM/yyyy"). Cẩn thận vé bị dùng lại.</div></div>
+                        }
+                        else if (blockReason != null)
+                        {
+                            <i class="bi bi-calendar-x-fill"></i><div><div class="fw-bold fs-5">@(booking.BookingDate < today ? "Vé đã quá ngày chơi" : BookingRules.IsHoldExpired(booking, DateTime.UtcNow) ? "Vé đã hết hạn giữ chỗ" : "Vé chưa tới ngày chơi")</div><div class="small">@blockReason</div></div>
                         }
                         else if (warnings.Count == 0)
                         {
@@ -170,7 +177,7 @@
                             <div class="alert alert-warning small py-2 mb-2"><i class="bi bi-exclamation-triangle me-1"></i>@w</div>
                         }
 
-                        @if (!isCancelled && !already)
+                        @if (!isCancelled && !already && blockReason == null)
                         {
                             <form asp-action="ConfirmCheckIn" method="post" class="mt-3">
                                 <input type="hidden" name="bookingId" value="@booking.Id" />

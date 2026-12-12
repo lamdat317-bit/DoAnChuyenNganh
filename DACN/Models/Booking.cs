@@ -119,6 +119,13 @@ namespace DACN.Models
         public string? CheckedInBy { get; set; }
 
         /// <summary>
+        /// Nhân viên ghi nhận khách không đến. Đơn đã thanh toán: giữ tiền, đơn kết thúc (Completed).
+        /// Đơn chưa thanh toán: đơn bị hủy (Cancelled), không tính nợ.
+        /// </summary>
+        [Display(Name = "Khách không đến")]
+        public DateTime? NoShowAt { get; set; }
+
+        /// <summary>
         /// Đơn chủ sân / Admin đặt hộ khách tại quầy. CustomerId lúc này là tài khoản người nhập đơn,
         /// nên đơn không hiện trong "Lịch đặt của tôi" của họ và không dùng để đánh giá sân.
         /// </summary>

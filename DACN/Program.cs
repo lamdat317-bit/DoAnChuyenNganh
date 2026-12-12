@@ -1,8 +1,12 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using DACN.Controllers;
 using DACN.Data;
 using DACN.Models;
 using DACN.Repositories;
 using DACN.Services;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 // Định dạng số kiểu Việt Nam cho tiền: 180.000đ (dấu chấm ngăn cách hàng nghìn).
@@ -91,6 +95,9 @@ builder.Services.AddScoped<DACN.Services.Assistant.GeminiAssistant>();
 // Thông báo (trong app + email SMTP cho khách) và vòng đời đơn (tự hoàn thành, nhắc lịch)
 builder.Services.AddScoped<IAppEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<SmtpSettingsStore>();
+// Email thông báo được gửi ở job nền: máy chủ mail chậm / treo không làm đứng trang web và job nhả sân
+builder.Services.AddSingleton<EmailQueue>();
+builder.Services.AddHostedService<EmailQueueWorker>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<BookingLifecycleService>();
 
@@ -112,6 +119,18 @@ builder.Services.AddHostedService<FacilityGeocodingService>();
 
 // 4. Thêm MVC Controllers & Views
 builder.Services.AddControllersWithViews();
+
+// Khung chat mở cho cả khách chưa đăng nhập và mỗi câu hỏi có thể gọi Gemini: giới hạn số câu mỗi phút theo tài khoản / địa chỉ IP
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(AiChatController.RateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
+        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = AiChatController.MaxQuestionsPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    options.OnRejected = async (context, token) =>
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { reply = "⏳ Bạn hỏi hơi nhanh, vui lòng chờ khoảng một phút rồi hỏi tiếp nhé." }, token);
+});
 
 var app = builder.Build();
 
@@ -139,6 +158,7 @@ app.UseRouting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter(); // sau xác thực để đếm riêng từng tài khoản
 
 // 6. Định tuyến Areas (Admin / Owner)
 app.MapControllerRoute(

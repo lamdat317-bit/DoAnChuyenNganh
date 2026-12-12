@@ -69,7 +69,14 @@ namespace DACN.Areas.Admin.Controllers
             return View(users);
         }
 
-        // POST: /Admin/User/CreateManager - Chủ sân cấp tài khoản Quản lý sân (kèm cụm sân được giao) hoặc Chủ sân khác
+        /// <summary>
+        /// Chủ sân thấy và thao tác được mọi cụm sân, kể cả hủy đơn và hoàn tiền từ ví người sở hữu cụm sân.
+        /// Vì vậy không cấp thêm Chủ sân: người phụ giúp dùng vai trò Quản lý sân, chỉ vận hành cụm được giao.
+        /// </summary>
+        private const string SingleOwnerMessage =
+            "Hệ thống chỉ có một Chủ sân nhận tiền và có toàn quyền. Hãy dùng vai trò Quản lý sân rồi giao cụm sân cho người này.";
+
+        // POST: /Admin/User/CreateManager - Chủ sân cấp tài khoản Quản lý sân (kèm cụm sân được giao)
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CreateManager(CreateManagerViewModel model, [FromServices] IBankService bank,
@@ -80,7 +87,12 @@ namespace DACN.Areas.Admin.Controllers
                 ? LocalRedirect(returnUrl)
                 : RedirectToAction(nameof(Index));
 
-            if (!ModelState.IsValid || (model.Role != UserRole.FacilityManager && model.Role != UserRole.Owner))
+            if (model.Role == UserRole.Owner)
+            {
+                TempData["ErrorMessage"] = SingleOwnerMessage;
+                return Back();
+            }
+            if (!ModelState.IsValid || model.Role != UserRole.FacilityManager)
             {
                 var firstError = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).FirstOrDefault(m => !string.IsNullOrEmpty(m));
                 TempData["ErrorMessage"] = "Thông tin tạo tài khoản không hợp lệ: " + (firstError ?? "vui lòng kiểm tra lại.");
@@ -100,7 +112,7 @@ namespace DACN.Areas.Admin.Controllers
                 Email = model.Email.Trim(),
                 FullName = model.FullName.Trim(),
                 PhoneNumber = model.PhoneNumber.Trim(),
-                Role = model.Role, // Quản lý sân (FacilityManager) hoặc Chủ sân (Owner)
+                Role = UserRole.FacilityManager,
                 CreatedAt = DateTime.UtcNow,
                 EmailConfirmed = true
             };
@@ -112,7 +124,7 @@ namespace DACN.Areas.Admin.Controllers
                 await bank.EnsureAccountAsync(user.Id); // mỗi tài khoản có sẵn 1 ví ngân hàng ảo
 
                 var assignedNames = new List<string>();
-                if (model.Role == UserRole.FacilityManager && model.FacilityIds is { Count: > 0 })
+                if (model.FacilityIds is { Count: > 0 })
                 {
                     var db = _unitOfWork.Context;
                     var facilities = await db.Facilities.Where(f => model.FacilityIds.Contains(f.Id)).Select(f => new { f.Id, f.Name }).ToListAsync();
@@ -129,11 +141,10 @@ namespace DACN.Areas.Admin.Controllers
                     }
                 }
 
-                var note = model.Role != UserRole.FacilityManager ? ""
-                    : assignedNames.Count == 1 ? $" Đã giao quản lý {assignedNames[0]}."
+                var note = assignedNames.Count == 1 ? $" Đã giao quản lý {assignedNames[0]}."
                     : assignedNames.Count > 1 ? $" Đã giao {assignedNames.Count} cụm sân."
                     : " Chưa giao cụm sân nào, hãy giao ở trang Quản lý sân.";
-                TempData["SuccessMessage"] = $"Đã cấp tài khoản [{AppRoles.Label(model.Role)}] cho {user.FullName} ({user.Email}).{note}";
+                TempData["SuccessMessage"] = $"Đã cấp tài khoản [{AppRoles.Label(UserRole.FacilityManager)}] cho {user.FullName} ({user.Email}).{note}";
             }
             else
             {
@@ -223,7 +234,7 @@ namespace DACN.Areas.Admin.Controllers
             return RedirectToAction(nameof(Index));
         }
 
-        // POST: /Admin/User/ChangeRole - Đổi vai trò tài khoản (Khách hàng / Quản lý sân / Chủ sân)
+        // POST: /Admin/User/ChangeRole - Đổi vai trò tài khoản (Khách hàng / Quản lý sân)
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ChangeRole(string id, UserRole role)
@@ -237,6 +248,12 @@ namespace DACN.Areas.Admin.Controllers
 
             if (user.Role == role)
                 return RedirectToAction(nameof(Index));
+
+            if (role == UserRole.Owner)
+            {
+                TempData["ErrorMessage"] = SingleOwnerMessage;
+                return RedirectToAction(nameof(Index));
+            }
 
             var protectedReason = await ProtectedReasonAsync(user);
             if (protectedReason != null)

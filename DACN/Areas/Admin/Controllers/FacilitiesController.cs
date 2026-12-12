@@ -93,6 +93,11 @@ namespace DACN.Areas.Admin.Controllers
                 TempData["ErrorMessage"] = "Vui lòng nhập lý do.";
                 return RedirectToAction(nameof(Index));
             }
+            if (note?.Trim().Length > 500)
+            {
+                TempData["ErrorMessage"] = "Lý do tối đa 500 ký tự.";
+                return RedirectToAction(nameof(Index));
+            }
 
             // Cụm sân mới do Quản lý sân thêm: duyệt / từ chối. Cụm sân đã duyệt: bật / tắt hiển thị.
             bool wasPending = facility.ApprovalStatus == FacilityApprovalStatus.Pending;
@@ -118,6 +123,24 @@ namespace DACN.Areas.Admin.Controllers
             TempData["SuccessMessage"] = approve
                 ? (wasPending ? $"Đã duyệt cụm sân \"{facility.Name}\", khách đã thấy và đặt được." : $"Đã hiển thị công khai \"{facility.Name}\".")
                 : (wasPending ? $"Đã từ chối cụm sân \"{facility.Name}\"." : $"Đã ẩn \"{facility.Name}\" khỏi khách.");
+
+            // Ẩn cụm sân chỉ chặn đơn mới: khách đã đặt vẫn tới chơi, nên phải nhắc các đơn còn lại
+            if (!approve)
+            {
+                var now = DateTime.Now;
+                var today = DateOnly.FromDateTime(now);
+                var upcoming = (await _context.Bookings.AsNoTracking()
+                        .Where(BookingRules.IsActive(BookingRules.HoldThreshold(DateTime.UtcNow)))
+                        .Where(b => b.Court!.FacilityId == id && b.Status != BookingStatus.Completed && b.BookingDate >= today)
+                        .OrderBy(b => b.BookingDate).ThenBy(b => b.StartTime)
+                        .ToListAsync())
+                    .Where(b => BookingRules.EndsAt(b) > now).ToList();
+                if (upcoming.Count > 0)
+                {
+                    var sample = string.Join(", ", upcoming.Take(5).Select(b => $"#BK-{b.Id} ({b.BookingDate:dd/MM} {BookingRules.Hm(b.StartTime)})"));
+                    TempData["WarningMessage"] = $"Cụm sân \"{facility.Name}\" vẫn còn {upcoming.Count} đơn sắp tới: {sample}{(upcoming.Count > 5 ? "…" : "")}. Các đơn này vẫn có hiệu lực. Nếu sân đóng cửa, hãy hủy đơn ở trang Đơn đặt sân để khách được hoàn tiền.";
+                }
+            }
             return RedirectToAction(nameof(Index));
         }
 

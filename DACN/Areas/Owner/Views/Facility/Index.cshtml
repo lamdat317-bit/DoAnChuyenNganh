@@ -5,6 +5,7 @@
     var staffByFacility = ViewBag.StaffByFacility as Dictionary<int, List<DACN.Areas.Owner.Controllers.FacilityController.StaffItem>> ?? new();
     var managerAccounts = ViewBag.ManagerAccounts as List<DACN.Areas.Owner.Controllers.FacilityController.StaffItem> ?? new();
     var maintenanceByCourt = ViewBag.MaintenanceByCourt as Dictionary<int, DACN.Models.CourtMaintenance> ?? new();
+    var sharedCourts = ViewBag.SharedCourts as DACN.Services.SharedCourtMap ?? DACN.Services.SharedCourtMap.Empty;
     var requesterNames = ViewBag.RequesterNames as Dictionary<string, string> ?? new();
     var nowLocal = DateTime.Now;
     var pendingCount = Model.Count(f => f.ApprovalStatus == DACN.Models.Enums.FacilityApprovalStatus.Pending);
@@ -194,12 +195,17 @@
                             : "Chưa có giá";
                         maintenanceByCourt.TryGetValue(court.Id, out var maint);
                         var underMaintenance = maint != null && maint.StartAt <= nowLocal;
+                        var sharedNames = facility.Courts.Where(c => c.Id != court.Id && sharedCourts.SameGround(c.Id, court.Id)).OrderBy(c => c.Name).Select(c => c.Name).ToList();
                         <div class="col-md-6 col-xl-4">
                             <div class="court-row h-100">
                                 <span class="status-dot @(court.IsActive && !underMaintenance ? "on" : "off")"></span>
                                 <div class="flex-grow-1 min-w-0">
                                     <div class="fw-semibold text-ink text-truncate">@court.Name</div>
                                     <div class="small text-muted">@(slots.Count > 0 ? $"{slots.Count} khung giờ · {priceText}" : $"Giá mặc định {DACN.Services.BookingRules.DefaultPricePerHour:N0}đ/giờ")</div>
+                                    @if (sharedNames.Any())
+                                    {
+                                        <div class="small text-info-emphasis"><i class="bi bi-intersect me-1"></i>Chung mặt sân với @string.Join(", ", sharedNames)</div>
+                                    }
                                     @if (!court.IsActive)
                                     {
                                         <div class="small text-muted"><i class="bi bi-pause-circle me-1"></i>Tạm ngưng nhận đặt</div>
@@ -211,6 +217,12 @@
                                 </div>
                                 <a asp-action="ManageTimeSlots" asp-route-courtId="@court.Id" class="btn btn-light btn-sm" title="Bảng giá"><i class="bi bi-tags"></i></a>
                                 <a asp-action="Maintenance" asp-route-facilityId="@facility.Id" asp-route-courtId="@court.Id" class="btn btn-light btn-sm" title="Lịch bảo trì sân"><i class="bi bi-tools"></i></a>
+                                @if (facility.Courts.Count > 1)
+                                {
+                                    <button type="button" class="btn btn-light btn-sm" data-bs-toggle="modal" data-bs-target="#sharedCourtsModal" title="Sân ghép / dùng chung mặt sân"
+                                            data-id="@court.Id" data-name="@court.Name"
+                                            data-courts="@System.Text.Json.JsonSerializer.Serialize(facility.Courts.Where(c => c.Id != court.Id).OrderBy(c => c.Name).Select(c => new { id = c.Id, name = c.Name, on = sharedCourts.SameGround(c.Id, court.Id) }))"><i class="bi bi-intersect"></i></button>
+                                }
                                 <form asp-action="ToggleCourtStatus" method="post" class="m-0">
                                     <input type="hidden" name="courtId" value="@court.Id" />
                                     <button type="submit" class="btn btn-light btn-sm" title="@(court.IsActive ? "Tạm ngưng sân" : "Mở lại sân")">
@@ -226,6 +238,29 @@
     }
 </div>
 
+<!-- Sân ghép: khai báo các sân con dùng chung mặt sân (dùng chung 1 hộp thoại) -->
+<div class="modal fade" id="sharedCourtsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form asp-action="SaveSharedCourts" method="post">
+                <input type="hidden" name="courtId" id="sharedCourtId" />
+                <div class="modal-header">
+                    <h5 class="modal-title">Dùng chung mặt sân · <span id="sharedCourtName" class="text-success"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">Tích các sân con nằm trên cùng mặt sân với sân này, vd sân 7 người ghép từ 2 sân 5 người. Một sân có đơn hoặc bảo trì thì các sân được tích không đặt được cùng giờ.</p>
+                    <div id="sharedCourtList" class="d-flex flex-column gap-2"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-primary">Lưu</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <!-- Add court modal (dùng chung) -->
 <div class="modal fade" id="addCourtModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -238,7 +273,7 @@
                 </div>
                 <div class="modal-body">
                     <label class="form-label" for="newCourtName">Tên sân con</label>
-                    <input type="text" id="newCourtName" name="name" class="form-control" placeholder="VD: Sân 5C, Sân Pickleball 03" required />
+                    <input type="text" id="newCourtName" name="name" class="form-control" maxlength="100" placeholder="VD: Sân 5C, Sân Pickleball 03" required />
                     <div class="form-text">Sân mới được tạo kèm khung giờ mặc định theo giờ mở cửa của cụm sân.</div>
                 </div>
                 <div class="modal-footer">
@@ -349,6 +384,26 @@
             document.getElementById('addCourtFacilityName').textContent = e.relatedTarget.dataset.name;
         });
         document.getElementById('addCourtModal').addEventListener('shown.bs.modal', function () { document.getElementById('newCourtName').focus(); });
+        // Sân dùng chung mặt sân: liệt kê các sân con khác của cụm, tích sẵn các sân đã khai báo
+        document.getElementById('sharedCourtsModal').addEventListener('show.bs.modal', function (e) {
+            const d = e.relatedTarget.dataset;
+            document.getElementById('sharedCourtId').value = d.id;
+            document.getElementById('sharedCourtName').textContent = d.name;
+            const list = document.getElementById('sharedCourtList');
+            list.innerHTML = '';
+            JSON.parse(d.courts || '[]').forEach(function (c) {
+                const label = document.createElement('label');
+                label.className = 'form-check border rounded-3 py-2 pe-3 m-0';
+                label.style.paddingLeft = '2.5rem';
+                const input = document.createElement('input');
+                input.type = 'checkbox'; input.name = 'sharedCourtIds'; input.value = c.id; input.checked = c.on;
+                input.className = 'form-check-input';
+                const text = document.createElement('span');
+                text.className = 'form-check-label'; text.textContent = c.name;
+                label.append(input, text);
+                list.appendChild(label);
+            });
+        });
         // Thêm Quản lý sân: chỉ hiện những người chưa phụ trách cụm sân này
         document.getElementById('addManagerModal')?.addEventListener('show.bs.modal', function (e) {
             const d = e.relatedTarget.dataset;

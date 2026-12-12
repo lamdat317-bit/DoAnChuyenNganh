@@ -45,6 +45,7 @@ namespace DACN.Models.ViewModels
         public double? Longitude { get; set; }
 
         [Required(ErrorMessage = "Tên sân con ban đầu không được để trống")]
+        [StringLength(100, ErrorMessage = "Tên sân con không vượt quá 100 ký tự")]
         [Display(Name = "Tên sân con khởi tạo")]
         public string InitialCourtName { get; set; } = "Sân 1 (Sân tiêu chuẩn)";
 

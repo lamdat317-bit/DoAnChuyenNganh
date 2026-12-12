@@ -45,6 +45,9 @@ namespace DACN.Services
                 .OrderByDescending(f => f.Reviews.Count)
                 .ThenBy(f => f.Id)
                 .Take(6)
+                // Nạp sân con, khung giờ, đánh giá bằng các câu lệnh riêng: gộp 1 câu thì số dòng nhân với nhau
+                .AsNoTracking()
+                .AsSplitQuery()
                 .ToListAsync();
 
             var covers = await GetCoverMapAsync(facilities.Select(f => f.Id));
@@ -52,8 +55,8 @@ namespace DACN.Services
             var facilityCards = facilities.Select(f =>
             {
                 var allSlots = f.Courts.SelectMany(c => c.TimeSlots).ToList();
-                decimal minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : 100000m;
-                decimal maxPrice = allSlots.Any() ? allSlots.Max(s => s.Price) : 250000m;
+                decimal minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : BookingRules.DefaultPricePerHour;
+                decimal maxPrice = allSlots.Any() ? allSlots.Max(s => s.Price) : BookingRules.DefaultPricePerHour;
 
                 return new FacilityCardDto
                 {
@@ -108,7 +111,6 @@ namespace DACN.Services
                     CostSharingNote = p.CostSharingNote,
                     Status = p.Status,
                     CreatorName = p.Creator != null ? p.Creator.FullName : "Đội trưởng",
-                    CreatorPhone = p.ContactPhone,
                     CreatedAt = p.CreatedAt,
                     TeamName = p.TeamName
                 })
@@ -200,14 +202,14 @@ namespace DACN.Services
                 query = query.Where(f => f.Name.ToLower().Contains(lower) || f.Address.ToLower().Contains(lower));
             }
 
-            var list = await query.ToListAsync();
+            var list = await query.OrderBy(f => f.Id).AsNoTracking().AsSplitQuery().ToListAsync();
             var covers = await GetCoverMapAsync(list.Select(f => f.Id));
 
             var dtos = list.Select(f =>
             {
                 var allSlots = f.Courts.SelectMany(c => c.TimeSlots).ToList();
-                decimal minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : 100000m;
-                decimal maxPrice = allSlots.Any() ? allSlots.Max(s => s.Price) : 250000m;
+                decimal minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : BookingRules.DefaultPricePerHour;
+                decimal maxPrice = allSlots.Any() ? allSlots.Max(s => s.Price) : BookingRules.DefaultPricePerHour;
 
                 return new FacilityCardDto
                 {

@@ -26,5 +26,8 @@ namespace DACN.Models.DTOs
         public string? BookedByCustomerName { get; set; }
         public BookingStatus? BookingStatus { get; set; }
         public string? MaintenanceReason { get; set; }
+
+        /// <summary>Ô bị khóa vì sân khác dùng chung mặt sân có đơn: tên sân đó (null nếu đơn ở chính sân này).</summary>
+        public string? SharedCourtName { get; set; }
     }
 }

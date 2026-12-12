@@ -23,42 +23,50 @@ namespace DACN.Services
         /// <summary>Mốc thời gian (UTC): đơn Pending tạo trước mốc này coi như đã hết hạn giữ chỗ.</summary>
         public static DateTime HoldThreshold(DateTime utcNow) => utcNow.AddMinutes(-HoldMinutes);
 
+        /// <summary>Khung giờ chỉ mở lại cho người khác sau khi hết hạn giữ chỗ thêm ngần này phút.</summary>
+        public const int SlotReleaseGraceMinutes = 1;
+
+        /// <summary>
+        /// Mốc dùng khi kiểm tra trùng lịch: trễ hơn <see cref="HoldThreshold"/> 1 phút. Khách bấm thanh toán đúng giây cuối
+        /// vẫn đang giữ sân trong lúc giao dịch chạy, nên người khác không thể đặt chen vào cùng khung giờ.
+        /// (Job nền hủy đơn quá hạn thì khung giờ được mở ngay, không phải chờ thêm.)
+        /// </summary>
+        public static DateTime SlotReleaseThreshold(DateTime utcNow) => HoldThreshold(utcNow).AddMinutes(-SlotReleaseGraceMinutes);
+
         /// <summary>
         /// Đơn còn hiệu lực (đang chiếm khung giờ) — dùng được trong truy vấn EF Core:
-        /// chưa bị hủy, và (đã được xác nhận / hoàn thành, hoặc đã thanh toán, hoặc vẫn còn trong thời hạn giữ chỗ).
+        /// chưa bị hủy, và (đã được xác nhận / hoàn thành, hoặc đã thanh toán, hoặc khách đã vào sân,
+        /// hoặc vẫn còn trong thời hạn giữ chỗ).
         /// </summary>
         public static Expression<Func<Booking, bool>> IsActive(DateTime holdThresholdUtc) =>
             b => b.Status != BookingStatus.Cancelled
                  && (b.Status != BookingStatus.Pending
                      || b.PaymentStatus != PaymentStatus.Unpaid
+                     || b.CheckedInAt != null
                      || b.CreatedAt >= holdThresholdUtc);
 
-        /// <summary>Đơn Pending chưa thanh toán đã quá thời hạn giữ chỗ.</summary>
+        /// <summary>Đơn Pending chưa thanh toán đã quá thời hạn giữ chỗ (khách đã soát vé vào sân thì không tính).</summary>
         public static bool IsHoldExpired(Booking booking, DateTime utcNow) =>
             booking.Status == BookingStatus.Pending
             && booking.PaymentStatus == PaymentStatus.Unpaid
+            && booking.CheckedInAt == null
             && booking.CreatedAt < HoldThreshold(utcNow);
 
         /// <summary>Phiên bản chạy trong bộ nhớ của <see cref="IsActive"/>.</summary>
         public static bool IsActiveNow(Booking booking, DateTime utcNow) =>
             booking.Status != BookingStatus.Cancelled && !IsHoldExpired(booking, utcNow);
 
-        /// <summary>
-        /// Chính sách hoàn tiền khi khách tự hủy (số liệu ở <see cref="PaymentPolicy"/>):
-        /// trước giờ chơi ≥ 12h hoàn 100%, từ 6h tới dưới 12h hoàn 50%, dưới 6h không hoàn. Chủ sân / Admin hủy luôn hoàn 100%.
-        /// </summary>
-        public const int FreeCancelHours = PaymentPolicy.FullRefundHours;
-
-        /// <summary>Phần trăm hoàn khi khách hủy trong khoảng [<see cref="PaymentPolicy.PartialRefundHours"/>h, <see cref="FreeCancelHours"/>h) trước giờ chơi.</summary>
-        public const int LateCancelRefundPercent = PaymentPolicy.PartialRefundPercent;
-
         /// <summary>Câu mô tả chính sách hoàn tiền (dùng chung cho các trang).</summary>
         public static string RefundPolicyText =>
-            $"Hủy trước giờ chơi ≥ {PaymentPolicy.FullRefundHours} tiếng hoàn 100%, từ {PaymentPolicy.PartialRefundHours} tới dưới {PaymentPolicy.FullRefundHours} tiếng hoàn {PaymentPolicy.PartialRefundPercent}%, dưới {PaymentPolicy.PartialRefundHours} tiếng không hoàn tiền. Chủ sân hủy đơn: hoàn 100%.";
+            $"Hủy trong {PaymentPolicy.FreeCancelMinutesAfterPayment} phút sau khi thanh toán (chưa tới giờ chơi) hoàn 100%. Sau đó: hủy trước giờ chơi ≥ {PaymentPolicy.FullRefundHours} tiếng hoàn 100%, từ {PaymentPolicy.PartialRefundHours} tới dưới {PaymentPolicy.FullRefundHours} tiếng hoàn {PaymentPolicy.PartialRefundPercent}%, dưới {PaymentPolicy.PartialRefundHours} tiếng không hoàn tiền. Chủ sân hủy đơn: hoàn 100%.";
 
         /// <summary>Phần trăm tiền được hoàn nếu khách tự hủy vào thời điểm <paramref name="nowLocal"/>.</summary>
         public static int CustomerRefundPercent(Booking booking, DateTime nowLocal) =>
-            PaymentPolicy.RefundPercent((StartsAt(booking) - nowLocal).TotalHours);
+            PaymentPolicy.RefundPercent((StartsAt(booking) - nowLocal).TotalHours, MinutesSincePaid(booking, nowLocal.ToUniversalTime()));
+
+        /// <summary>Số phút đã trôi qua từ lúc đơn được thanh toán (null nếu chưa thanh toán).</summary>
+        public static double? MinutesSincePaid(Booking booking, DateTime utcNow) =>
+            booking.PaidAt.HasValue ? (utcNow - booking.PaidAt.Value).TotalMinutes : null;
 
         /// <summary>
         /// Doanh thu thực chủ sân giữ lại từ một đơn:
@@ -94,6 +102,7 @@ namespace DACN.Services
         public static bool CanReview(Booking booking, DateTime nowLocal) =>
             !booking.IsCounterBooking // đơn chủ sân đặt hộ tại quầy: không phải khách thật nên không được đánh giá
             && booking.Status != BookingStatus.Cancelled
+            && booking.NoShowAt == null // không đến sân thì không có gì để đánh giá
             && EndsAt(booking) <= nowLocal
             && (booking.Status == BookingStatus.Completed
                 || (booking.Status == BookingStatus.Confirmed && booking.PaymentStatus == PaymentStatus.Paid));
@@ -131,6 +140,11 @@ namespace DACN.Services
                 return "Đơn đặt sân đã hoàn thành, không thể hủy.";
             }
 
+            if (booking.CheckedInAt != null)
+            {
+                return "Vé đã được soát tại sân nên không thể tự hủy. Vui lòng liên hệ chủ sân.";
+            }
+
             var startAt = StartsAt(booking);
             if (startAt <= nowLocal)
             {
@@ -141,12 +155,161 @@ namespace DACN.Services
             return null;
         }
 
-        /// <summary>Số giây giữ chỗ còn lại của đơn (0 nếu đã hết hạn).</summary>
+        /// <summary>
+        /// Lý do nhân viên KHÔNG được hủy đơn của khách (hủy kiểu này hoàn 100%); null nếu được.
+        /// Đơn của chính nhân viên đặt thì theo quy tắc khách hàng, không theo hàm này.
+        /// Khách đã vào sân, hoặc đã tới giờ chơi mà đơn đã trả tiền: chỉ Chủ sân được hủy, vì tiền hoàn lấy từ ví Chủ sân.
+        /// </summary>
+        public static string? GetStaffCancelBlockReason(Booking booking, bool isOwner, DateTime nowLocal)
+        {
+            if (booking.Status == BookingStatus.Cancelled) return $"Đơn #BK-{booking.Id} đã được hủy trước đó.";
+            if (booking.Status == BookingStatus.Completed) return $"Đơn #BK-{booking.Id} đã hoàn thành, không thể hủy.";
+            if (isOwner) return null;
+            if (booking.CheckedInAt != null)
+                return $"Khách đơn #BK-{booking.Id} đã vào sân. Chỉ Chủ sân hủy được đơn này.";
+            if (booking.PaymentStatus != PaymentStatus.Unpaid && StartsAt(booking) <= nowLocal)
+                return $"Đơn #BK-{booking.Id} đã trả tiền và đã tới giờ chơi. Chỉ Chủ sân hủy và hoàn tiền được.";
+            return null;
+        }
+
+        /// <summary>Lý do KHÔNG mở lại được đơn đã hủy; null nếu được (còn phải qua bước kiểm tra trùng lịch).</summary>
+        public static string? GetReopenBlockReason(Booking booking, bool cancelledByCustomer, DateTime nowLocal)
+        {
+            if (booking.Status != BookingStatus.Cancelled) return $"Đơn #BK-{booking.Id} chưa bị hủy.";
+            if (booking.PaymentStatus == PaymentStatus.Refunded)
+                return $"Đơn #BK-{booking.Id} đã hoàn tiền cho khách nên không thể mở lại. Vui lòng tạo đơn mới bằng Đặt tại quầy.";
+            if (booking.NoShowAt != null)
+                return $"Đơn #BK-{booking.Id} bị hủy vì khách không đến. Hãy dùng Bỏ ghi nhận không đến.";
+            if (EndsAt(booking) <= nowLocal)
+                return $"Đơn #BK-{booking.Id} đã qua giờ chơi nên không thể mở lại.";
+            if (cancelledByCustomer)
+                return $"Khách đã tự hủy đơn #BK-{booking.Id} nên không thể mở lại. Khách đổi ý thì đặt lại, hoặc tạo đơn mới bằng Đặt tại quầy.";
+            return null;
+        }
+
+        // ================== ĐẶT ONLINE / CHUYỂN TRẠNG THÁI / SOÁT VÉ ==================
+
+        /// <summary>
+        /// Lỗi khung giờ khi khách đặt online; null nếu hợp lệ.
+        /// - Phải bắt đầu và kết thúc đúng mép các ô trên lịch (không đặt 18:30–18:31 để khóa cả ô 18:00).
+        /// - Ô đã bắt đầu thì không nhận nữa: khách trả đủ tiền mà chỉ chơi được phần còn lại, lại không tự hủy được.
+        /// Đơn tại quầy không áp dụng (nhân viên được đặt giờ lẻ và cho khách vào giữa ca).
+        /// </summary>
+        public static string? OnlineSlotError(Facility facility, DateOnly date, TimeSpan start, TimeSpan end, DateTime nowLocal)
+        {
+            var blocks = HourBlocks(facility);
+            if (!blocks.Any(b => b.Start == start) || !blocks.Any(b => b.End == end))
+                return "Khung giờ phải trùng với các ô giờ trên lịch sân. Vui lòng chọn lại trên lịch.";
+            return IsSlotStarted(date, start, nowLocal)
+                ? $"Khung giờ bắt đầu lúc {Hm(start)} đã bắt đầu. Vui lòng chọn khung giờ sau."
+                : null;
+        }
+
+        /// <summary>Ô giờ đã bắt đầu (khách online không đặt được nữa).</summary>
+        public static bool IsSlotStarted(DateOnly date, TimeSpan start, DateTime nowLocal) => At(date, start) <= nowLocal;
+
+        /// <summary>
+        /// Các bước chuyển trạng thái hợp lệ của đơn. Hoàn thành là trạng thái cuối;
+        /// đơn đã hủy chỉ mở lại được về Đã xác nhận (và phải qua bước kiểm tra trùng lịch).
+        /// </summary>
+        private static readonly Dictionary<BookingStatus, BookingStatus[]> AllowedNextStatus = new()
+        {
+            [BookingStatus.Pending] = new[] { BookingStatus.Confirmed, BookingStatus.Cancelled },
+            [BookingStatus.Confirmed] = new[] { BookingStatus.Completed, BookingStatus.Cancelled },
+            [BookingStatus.Cancelled] = new[] { BookingStatus.Confirmed },
+            [BookingStatus.Completed] = Array.Empty<BookingStatus>(),
+        };
+
+        public static bool CanChangeStatus(BookingStatus from, BookingStatus to) =>
+            Enum.IsDefined(to) && (from == to || (AllowedNextStatus.TryGetValue(from, out var next) && next.Contains(to)));
+
+        /// <summary>Tên trạng thái đơn bằng tiếng Việt.</summary>
+        public static string StatusText(BookingStatus status) => status switch
+        {
+            BookingStatus.Pending => "Chờ xác nhận",
+            BookingStatus.Confirmed => "Đã xác nhận",
+            BookingStatus.Completed => "Đã hoàn thành",
+            BookingStatus.Cancelled => "Đã hủy",
+            _ => "Không xác định"
+        };
+
+        /// <summary>Khách được vào sân sớm nhất ngần này phút trước giờ chơi nếu ca bắt đầu ngay sau nửa đêm (ngày chơi là hôm sau).</summary>
+        public const int EarlyCheckInMinutes = 60;
+
+        /// <summary>
+        /// Lý do KHÔNG được soát vé; null nếu được. Chỉ soát trong đúng ngày chơi:
+        /// soát trước nhiều ngày thì vé mất tác dụng chống dùng lại.
+        /// </summary>
+        public static string? GetCheckInBlockReason(Booking booking, DateTime nowLocal)
+        {
+            if (booking.Status == BookingStatus.Cancelled)
+                return $"Vé #BK-{booking.Id} đã bị hủy, không thể check-in.";
+            if (booking.CheckedInAt != null)
+                return $"Vé #BK-{booking.Id} đã check-in lúc {booking.CheckedInAt.Value.ToLocalTime():HH:mm dd/MM}.";
+            var today = DateOnly.FromDateTime(nowLocal);
+            if (booking.BookingDate < today)
+                return $"Vé #BK-{booking.Id} của ngày {booking.BookingDate:dd/MM/yyyy} đã qua, không thể check-in.";
+            if (booking.BookingDate > today && StartsAt(booking) - nowLocal > TimeSpan.FromMinutes(EarlyCheckInMinutes))
+                return $"Vé #BK-{booking.Id} của ngày {booking.BookingDate:dd/MM/yyyy}, chưa tới ngày chơi nên chưa check-in được.";
+            if (IsHoldExpired(booking, nowLocal.ToUniversalTime()))
+                return $"Đơn #BK-{booking.Id} chưa thanh toán và đã quá {HoldMinutes} phút giữ chỗ, sân đã mở cho người khác. Hãy tạo đơn mới bằng Đặt tại quầy.";
+            return null;
+        }
+
+        /// <summary>Chờ khách thêm ngần này phút sau giờ bắt đầu rồi mới được ghi nhận "không đến".</summary>
+        public const int NoShowWaitMinutes = 15;
+
+        /// <summary>Lý do KHÔNG được ghi nhận "khách không đến"; null nếu được.</summary>
+        public static string? GetNoShowBlockReason(Booking booking, DateTime nowLocal)
+        {
+            if (booking.NoShowAt != null) return $"Đơn #BK-{booking.Id} đã được ghi nhận khách không đến.";
+            if (booking.CheckedInAt != null) return $"Đơn #BK-{booking.Id} đã soát vé, khách đã vào sân.";
+            if (booking.Status is not (BookingStatus.Confirmed or BookingStatus.Completed))
+                return $"Đơn #BK-{booking.Id} đang ở trạng thái {StatusText(booking.Status).ToLower()} nên không ghi nhận được.";
+            if (booking.PaymentStatus is not (PaymentStatus.Paid or PaymentStatus.Unpaid))
+                return $"Đơn #BK-{booking.Id} đang chờ xử lý thanh toán. Hãy xử lý thanh toán trước.";
+            if (StartsAt(booking).AddMinutes(NoShowWaitMinutes) > nowLocal)
+                return $"Chỉ ghi nhận khách không đến sau giờ bắt đầu {NoShowWaitMinutes} phút.";
+            return null;
+        }
+
+        /// <summary>Lý do KHÔNG bỏ được ghi nhận "khách không đến"; null nếu được.</summary>
+        public static string? GetUndoNoShowBlockReason(Booking booking) =>
+            booking.NoShowAt == null ? $"Đơn #BK-{booking.Id} không có ghi nhận khách không đến."
+            : booking.PaymentStatus is not (PaymentStatus.Paid or PaymentStatus.Unpaid)
+                ? $"Đơn #BK-{booking.Id} đang chờ xử lý hoàn tiền nên không bỏ ghi nhận được."
+            : null;
+
+        /// <summary>Số lượng tối đa của 1 dịch vụ trong 1 lần đặt.</summary>
+        public const int MaxServiceQuantity = 50;
+
+        /// <summary>Số lượng hợp lệ của một dịch vụ khách chọn (không gửi = 1, giới hạn 1..<see cref="MaxServiceQuantity"/>).</summary>
+        public static int ServiceQuantity(IReadOnlyDictionary<int, int>? quantities, int serviceId) =>
+            quantities != null && quantities.TryGetValue(serviceId, out var q) ? Math.Clamp(q, 1, MaxServiceQuantity) : 1;
+
+        /// <summary>
+        /// Số giây còn lại để thanh toán online: hết hạn giữ chỗ hoặc tới giờ chơi, tùy mốc nào đến trước (0 nếu đã hết).
+        /// </summary>
         public static int HoldRemainingSeconds(Booking booking, DateTime utcNow)
         {
             var remaining = TimeSpan.FromMinutes(HoldMinutes) - (utcNow - booking.CreatedAt);
-            return Math.Max(0, (int)remaining.TotalSeconds);
+            var untilStart = StartsAt(booking) - utcNow.ToLocalTime();
+            return Math.Max(0, (int)Math.Min(remaining.TotalSeconds, untilStart.TotalSeconds));
         }
+
+        /// <summary>Ngày chơi nói theo hôm nay, dùng trong lời nhắc: "hôm nay", "ngày mai (13/12)" hoặc "ngày 20/12".</summary>
+        public static string DayText(DateOnly date, DateTime nowLocal)
+        {
+            var today = DateOnly.FromDateTime(nowLocal);
+            return date == today ? "hôm nay" : date == today.AddDays(1) ? $"ngày mai ({date:dd/MM})" : $"ngày {date:dd/MM}";
+        }
+
+        /// <summary>Tên, số điện thoại, ghi chú quá dài so với cột trong database; null nếu hợp lệ.</summary>
+        public static string? ContactError(string? name, string? phone, string? note) =>
+            name?.Length > 100 ? "Họ tên người đặt tối đa 100 ký tự."
+            : phone?.Length > 20 ? "Số điện thoại tối đa 20 ký tự."
+            : note?.Length > 500 ? "Ghi chú tối đa 500 ký tự."
+            : null;
 
         /// <summary>
         /// Tính tiền sân cho khoảng [start, end) theo bảng giá khung giờ (đơn giá tính theo giờ).
@@ -292,6 +455,8 @@ namespace DACN.Services
         /// <summary>Nhãn trạng thái dùng chung cho mọi màn hình: (lớp badge-soft, icon, chữ).</summary>
         public static (string Tone, string Icon, string Text) StatusBadge(Booking b)
         {
+            if (b.NoShowAt != null)
+                return ("danger", "bi-person-x", b.PaymentStatus == PaymentStatus.Paid ? "Khách không đến · Đã thu tiền" : "Khách không đến");
             if (b.Status == BookingStatus.Cancelled)
             {
                 return b.PaymentStatus switch
@@ -301,7 +466,10 @@ namespace DACN.Services
                     _ => ("danger", "bi-x-circle", "Đã hủy")
                 };
             }
-            if (b.Status == BookingStatus.Completed) return ("info", "bi-flag", "Đã hoàn thành");
+            if (b.Status == BookingStatus.Completed)
+                return b.PaymentStatus == PaymentStatus.Unpaid
+                    ? ("warning", "bi-cash-coin", "Đã chơi · Chưa thu tiền")
+                    : ("info", "bi-flag", "Đã hoàn thành");
             return b.PaymentStatus switch
             {
                 PaymentStatus.Paid => ("success", "bi-check-circle", "Đã thanh toán"),

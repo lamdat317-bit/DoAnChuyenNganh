@@ -131,7 +131,8 @@
                             }
 
                             <div class="d-flex flex-wrap gap-2 pt-2 mt-1 border-top">
-                                @if (!isCancelled && booking.PaymentStatus == PaymentStatus.Unpaid && booking.Status == BookingStatus.Pending)
+                                @if (!isCancelled && booking.PaymentStatus == PaymentStatus.Unpaid && booking.Status == BookingStatus.Pending
+                                     && DACN.Services.BookingRules.StartsAt(booking) > DateTime.Now)
                                 {
                                     <a asp-action="Checkout" asp-route-bookingId="@booking.Id" class="btn btn-accent btn-sm"><i class="bi bi-credit-card me-1"></i>Thanh toán</a>
                                 }
@@ -163,7 +164,7 @@
                                 }
                                 else if (isLateForFreeCancel)
                                 {
-                                    <span class="small text-muted ms-auto align-self-center" title="@cancelBlockReason"><i class="bi bi-lock me-1"></i>Hết hạn hủy</span>
+                                    <span class="small text-muted ms-auto align-self-center" title="@cancelBlockReason"><i class="bi bi-lock me-1"></i>@(booking.CheckedInAt != null ? "Đã soát vé" : "Hết hạn hủy")</span>
                                 }
                             </div>
                         </div>
@@ -262,7 +263,8 @@
                         info.textContent = 'Đơn chưa thanh toán: hủy để mở lại khung giờ cho người khác, không phát sinh tiền.';
                     } else if (p.refund > 0) {
                         info.className = 'alert alert-success small text-start mb-0';
-                        info.innerHTML = 'Bạn được hoàn <strong>' + p.refundText + '</strong> (' + p.percent + '% của ' + p.paidText + ') vào ví ngay sau khi hủy.';
+                        info.innerHTML = 'Bạn được hoàn <strong>' + p.refundText + '</strong> (' + p.percent + '% của ' + p.paidText + ') vào ví ngay sau khi hủy.'
+                            + (p.movedServicesText ? ' Dịch vụ đi kèm (' + p.movedServicesText + ') được giữ lại cho sân khác cùng nhóm.' : '');
                     } else {
                         info.className = 'alert alert-danger small text-start mb-0';
                         info.innerHTML = 'Hủy sát giờ chơi: <strong>không được hoàn tiền</strong> (đã thanh toán ' + p.paidText + ').';

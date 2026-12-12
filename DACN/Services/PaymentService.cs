@@ -24,7 +24,11 @@ namespace DACN.Services
     }
 
     /// <summary>Thông tin xem trước khi hủy: được hoàn bao nhiêu.</summary>
-    public record CancelPreview(bool CanCancel, string? BlockReason, bool IsPaid, int RefundPercent, long PaidAmount, long RefundAmount);
+    public record CancelPreview(bool CanCancel, string? BlockReason, bool IsPaid, int RefundPercent, long PaidAmount, long RefundAmount)
+    {
+        /// <summary>Tiền dịch vụ của cả nhóm sẽ chuyển sang đơn còn lại (không tính vào PaidAmount).</summary>
+        public long MovedServices { get; init; }
+    }
 
     public interface IPaymentService
     {
@@ -36,6 +40,12 @@ namespace DACN.Services
 
         /// <summary>Khách / chủ sân / Admin hủy đơn; đơn đã thanh toán bằng ví thì hoàn tiền tự động theo chính sách.</summary>
         Task<PaymentResult> CancelBookingAsync(int bookingId, string userId, string? reason);
+
+        /// <summary>
+        /// Chủ sân hoàn khoản đang "Chờ hoàn tiền" của đơn đã trả bằng ví (trước đó ví Chủ sân thiếu tiền nên chưa hoàn tự động):
+        /// chuyển tiền thật từ ví Chủ sân sang ví khách rồi đánh dấu đã hoàn.
+        /// </summary>
+        Task<PaymentResult> RefundToWalletAsync(int bookingId, string staffUserId, string? note);
 
         /// <summary>Tính trước số tiền được hoàn nếu hủy ngay bây giờ (cho popup xác nhận).</summary>
         Task<CancelPreview> PreviewCancelAsync(int bookingId, string userId);
@@ -160,6 +170,9 @@ namespace DACN.Services
                 return $"Đơn #BK-{b.Id} không ở trạng thái chờ thanh toán.";
             if (b.CreatedAt < UtcNow.AddMinutes(-PaymentPolicy.HoldMinutes))
                 return $"Đơn #BK-{b.Id} đã quá {PaymentPolicy.HoldMinutes} phút giữ chỗ. Vui lòng đặt lại.";
+            // Trả tiền sau giờ bắt đầu thì không tự hủy được nữa, khách mất tiền cho phần giờ đã trôi qua
+            if (BookingRules.StartsAt(b) <= LocalNow)
+                return $"Đơn #BK-{b.Id} đã tới giờ chơi nên không thanh toán online được nữa. Nếu bạn đang ở sân, hãy trả tiền tại quầy.";
             return null;
         }
 
@@ -182,21 +195,12 @@ namespace DACN.Services
             try
             {
                 // Khóa dòng booking: bấm "Xác nhận" 2 lần / job hủy giữ chỗ chạy cùng lúc đều phải chờ
-                var b = await LockBookingAsync(bookingId);
-                var problem = PayBlockReason(b, userId);
+                // Đơn đặt nhiều sân: khóa cả nhóm và thanh toán luôn các đơn còn chờ thanh toán
+                var (locked, group) = await LockOrderAsync(bookingId);
+                var problem = PayBlockReason(locked, userId);
                 if (problem != null) return PaymentResult.Fail(problem);
-
-                // Đơn đặt nhiều sân: khóa và thanh toán luôn các đơn cùng nhóm còn chờ thanh toán
-                var members = new List<Models.Booking> { b! };
-                if (!string.IsNullOrEmpty(b!.GroupCode))
-                {
-                    var groupCode = b.GroupCode;
-                    var locked = await _db.Bookings
-                        .FromSqlInterpolated($"SELECT * FROM Bookings WITH (UPDLOCK, ROWLOCK) WHERE GroupCode = {groupCode} AND CustomerId = {userId}")
-                        .AsNoTracking()
-                        .ToListAsync();
-                    members = locked.Where(m => m.Id == b.Id || PayBlockReason(m, userId) == null).OrderBy(m => m.Id).ToList();
-                }
+                var b = locked!;
+                var members = group.Where(m => m.Id == b.Id || PayBlockReason(m, userId) == null).ToList();
 
                 var ownerId = await _db.Courts.Where(c => c.Id == b.CourtId).Select(c => c.Facility!.OwnerId).FirstAsync();
                 var ownerAccount = await _bank.EnsureAccountAsync(ownerId);
@@ -273,14 +277,40 @@ namespace DACN.Services
             {
                 return PaymentResult.Fail(ex.Message);
             }
+            catch (Exception ex) when (IsDeadlock(ex))
+            {
+                _logger.LogWarning(ex, "Xung đột khóa khi thanh toán đơn {BookingId}", bookingId);
+                return PaymentResult.Fail(BusyMessage);
+            }
         }
 
-        /// <summary>SELECT ... WITH (UPDLOCK, ROWLOCK): giữ khóa dòng booking tới hết transaction. Trả về dữ liệu mới nhất.</summary>
-        private Task<Models.Booking?> LockBookingAsync(int bookingId) =>
-            _db.Bookings
-                .FromSqlInterpolated($"SELECT * FROM Bookings WITH (UPDLOCK, ROWLOCK) WHERE Id = {bookingId}")
-                .AsNoTracking()
-                .FirstOrDefaultAsync();
+        private const string BusyMessage = "Đơn đang được xử lý ở nơi khác nên chưa thực hiện được. Vui lòng thử lại.";
+
+        /// <summary>SQL Server chọn giao dịch này làm nạn nhân deadlock (1205): mọi thay đổi đã được hoàn tác.</summary>
+        private static bool IsDeadlock(Exception ex)
+        {
+            for (Exception? e = ex; e != null; e = e.InnerException)
+                if (e is Microsoft.Data.SqlClient.SqlException { Number: 1205 }) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// SELECT ... WITH (UPDLOCK, ROWLOCK): giữ khóa dòng booking tới hết transaction, trả về dữ liệu mới nhất.
+        /// Đơn thuộc nhóm nhiều sân thì khóa cả nhóm trong 1 câu lệnh: thanh toán và hủy cùng khóa theo 1 cách nên không chờ vòng nhau.
+        /// </summary>
+        private async Task<(Models.Booking? Booking, List<Models.Booking> Group)> LockOrderAsync(int bookingId)
+        {
+            // Mã nhóm và khách không đổi sau khi tạo đơn nên đọc trước khi khóa là an toàn
+            var key = await _db.Bookings.AsNoTracking().Where(x => x.Id == bookingId)
+                .Select(x => new { x.GroupCode, x.CustomerId }).FirstOrDefaultAsync();
+            if (key == null) return (null, new List<Models.Booking>());
+
+            var query = string.IsNullOrEmpty(key.GroupCode)
+                ? _db.Bookings.FromSqlInterpolated($"SELECT * FROM Bookings WITH (UPDLOCK, ROWLOCK) WHERE Id = {bookingId}")
+                : _db.Bookings.FromSqlInterpolated($"SELECT * FROM Bookings WITH (UPDLOCK, ROWLOCK) WHERE GroupCode = {key.GroupCode} AND CustomerId = {key.CustomerId}");
+            var group = (await query.AsNoTracking().ToListAsync()).OrderBy(x => x.Id).ToList();
+            return (group.FirstOrDefault(x => x.Id == bookingId), group);
+        }
 
         /// <summary>Tiền đã chuyển xong (đã commit): lỗi gửi thông báo không được làm nghiệp vụ báo thất bại.</summary>
         private async Task NotifySafeAsync(Func<Task> send)

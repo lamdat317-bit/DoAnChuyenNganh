@@ -19,6 +19,7 @@ namespace DACN.Data
         public DbSet<TimeSlot> TimeSlots => Set<TimeSlot>();
         public DbSet<Booking> Bookings => Set<Booking>();
         public DbSet<BookingServiceDetail> BookingServiceDetails => Set<BookingServiceDetail>();
+        public DbSet<BookingLog> BookingLogs => Set<BookingLog>();
         public DbSet<CustomerProfile> CustomerProfiles => Set<CustomerProfile>();
         public DbSet<MatchPost> MatchPosts => Set<MatchPost>();
         public DbSet<MatchJoinRequest> MatchJoinRequests => Set<MatchJoinRequest>();
@@ -32,6 +33,7 @@ namespace DACN.Data
         public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
         public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
         public DbSet<CourtMaintenance> CourtMaintenances => Set<CourtMaintenance>();
+        public DbSet<CourtLink> CourtLinks => Set<CourtLink>();
         public DbSet<FacilityStaff> FacilityStaffs => Set<FacilityStaff>();
         public DbSet<DirectMessage> DirectMessages => Set<DirectMessage>();
 
@@ -175,6 +177,16 @@ namespace DACN.Data
                       .HasFilter("[CheckInCode] IS NOT NULL");
             });
 
+            // Lịch sử thao tác trên đơn (ai thu tiền, hủy, soát vé...)
+            builder.Entity<BookingLog>(entity =>
+            {
+                entity.HasOne(l => l.Booking)
+                      .WithMany()
+                      .HasForeignKey(l => l.BookingId)
+                      .OnDelete(DeleteBehavior.Cascade);
+                entity.HasIndex(l => new { l.BookingId, l.Id });
+            });
+
             // Lịch bảo trì sân con: xóa sân con thì xóa luôn lịch bảo trì
             builder.Entity<CourtMaintenance>(entity =>
             {
@@ -183,6 +195,17 @@ namespace DACN.Data
                       .HasForeignKey(m => m.CourtId)
                       .OnDelete(DeleteBehavior.Cascade);
                 entity.ToTable(t => t.HasCheckConstraint("CK_CourtMaintenances_Range", "[EndAt] > [StartAt]"));
+            });
+
+            // Sân con dùng chung mặt sân. SQL Server không cho 2 khóa ngoại cùng cascade về Courts
+            // nên xóa cụm sân phải xóa các dòng này trước (xem FacilityController.DeleteFacility)
+            builder.Entity<CourtLink>(entity =>
+            {
+                entity.HasKey(l => new { l.CourtId, l.LinkedCourtId });
+                entity.HasOne(l => l.Court).WithMany().HasForeignKey(l => l.CourtId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(l => l.LinkedCourt).WithMany().HasForeignKey(l => l.LinkedCourtId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(l => l.LinkedCourtId);
+                entity.ToTable(t => t.HasCheckConstraint("CK_CourtLinks_Order", "[CourtId] < [LinkedCourtId]"));
             });
 
             // Configure BookingServiceDetail
@@ -363,7 +386,8 @@ namespace DACN.Data
                       .HasForeignKey(r => r.UserId)
                       .OnDelete(DeleteBehavior.Restrict);
 
-                entity.HasIndex(r => new { r.MatchPostId, r.UserId });
+                // Mỗi người chỉ có 1 yêu cầu cho 1 kèo, kể cả khi bấm gửi nhiều lần cùng lúc
+                entity.HasIndex(r => new { r.MatchPostId, r.UserId }).IsUnique();
             });
         }
     }

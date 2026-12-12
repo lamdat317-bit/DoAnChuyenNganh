@@ -25,16 +25,16 @@
                     <input type="hidden" name="facilityId" value="@Model.Id" />
                     <div class="mb-3">
                         <label class="form-label" for="svName">Tên dịch vụ</label>
-                        <input type="text" id="svName" name="name" class="form-control" placeholder="VD: Nước khoáng 500ml" required />
+                        <input type="text" id="svName" name="name" class="form-control" maxlength="150" placeholder="VD: Nước khoáng 500ml" required />
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-7">
                             <label class="form-label" for="svPrice">Đơn giá</label>
-                            <div class="input-group"><input type="number" id="svPrice" name="price" step="1000" min="0" class="form-control" placeholder="10000" required /><span class="input-group-text">đ</span></div>
+                            <div class="input-group"><input type="number" id="svPrice" name="price" step="1000" min="0" max="100000000" class="form-control" placeholder="10000" required /><span class="input-group-text">đ</span></div>
                         </div>
                         <div class="col-5">
                             <label class="form-label" for="svUnit">Đơn vị</label>
-                            <input type="text" id="svUnit" name="unit" class="form-control" value="Lần" required />
+                            <input type="text" id="svUnit" name="unit" class="form-control" maxlength="50" value="Lần" required />
                         </div>
                     </div>
                     <button type="submit" class="btn btn-primary w-100">Thêm dịch vụ</button>

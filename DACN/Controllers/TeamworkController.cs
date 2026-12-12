@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Data;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
@@ -10,6 +12,7 @@ using DACN.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace DACN.Controllers
@@ -31,6 +34,36 @@ namespace DACN.Controllers
         {
             return User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
         }
+
+        private const string StaleMessage = "Kèo vừa được cập nhật ở nơi khác. Vui lòng xem lại rồi thử lại.";
+
+        private IActionResult BackToDetail(int postId, string error)
+        {
+            TempData["ErrorMessage"] = error;
+            return RedirectToAction(nameof(Detail), new { id = postId });
+        }
+
+        /// <summary>
+        /// Lưu thay đổi của kèo và yêu cầu tham gia. Mọi thao tác đều ghi lại dòng kèo để RowVersion đổi:
+        /// hai thao tác cùng lúc (2 lượt duyệt, duyệt và rút lui...) thì lượt sau trả về false thay vì ghi đè số người.
+        /// </summary>
+        private async Task<bool> TrySaveAsync(MatchPost? post)
+        {
+            var db = _unitOfWork.Context;
+            if (post != null) db.Entry(post).Property(p => p.Status).IsModified = true;
+            try
+            {
+                await _unitOfWork.CompleteAsync();
+                return true;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                return false;
+            }
+        }
+
+        private static string PlayerLock(string userId) => $"match-player:{userId}";
 
         /// <summary>Kèo (chưa bị hủy) đang gắn với đơn đặt sân này, nếu có — mỗi đơn chỉ 1 kèo.</summary>
         private async Task<int?> FindActivePostIdForBookingAsync(int bookingId)
@@ -118,7 +151,6 @@ namespace DACN.Controllers
                 CostSharingNote = p.CostSharingNote,
                 Status = p.Status,
                 CreatorName = p.Creator?.FullName ?? "Đội trưởng",
-                CreatorPhone = p.ContactPhone,
                 CreatedAt = p.CreatedAt,
                 TeamName = p.TeamName,
                 OpponentTeamName = p.IsOpponentSearch()
@@ -337,6 +369,14 @@ namespace DACN.Controllers
             if (!await _unitOfWork.SportTypes.AnyAsync(s => s.Id == model.SportTypeId))
                 ModelState.AddModelError(nameof(model.SportTypeId), "Vui lòng chọn môn thể thao hợp lệ.");
 
+            // Đã được nhận vào một kèo khác trùng giờ thì không thể có mặt ở cả hai nơi
+            if (ModelState.IsValid
+                && await MatchPostQueries.FindOverlapAsync(_unitOfWork.Context, currentUser, model.MatchDate, model.StartTime, model.EndTime,
+                    excludePostId: 0, includeOwnPosts: false) is { } clash)
+            {
+                ModelState.AddModelError(string.Empty, $"Bạn đã được nhận vào kèo {clash}. Hãy rút khỏi kèo đó trước khi đăng kèo mới trùng giờ.");
+            }
+
             if (!ModelState.IsValid)
             {
                 var sportTypes = await _unitOfWork.SportTypes.GetAllAsync();
@@ -371,8 +411,19 @@ namespace DACN.Controllers
                 CreatedAt = DateTime.UtcNow
             };
 
-            await _unitOfWork.MatchPosts.AddAsync(post);
-            await _unitOfWork.CompleteAsync();
+            await using (var tx = await _unitOfWork.BeginTransactionAsync(IsolationLevel.ReadCommitted))
+            {
+                if (post.BookingId.HasValue)
+                {
+                    // Bấm Đăng kèo 2 lần liền: lượt sau chờ lượt trước rồi thấy đơn đã có kèo
+                    await AppLock.AcquireAsync(_unitOfWork.Context, $"match-booking:{post.BookingId}");
+                    if (await FindActivePostIdForBookingAsync(post.BookingId.Value) is { } duplicateId)
+                        return BackToDetail(duplicateId, "Đơn đặt sân này đã có kèo rồi. Mỗi đơn chỉ tạo được 1 kèo.");
+                }
+                await _unitOfWork.MatchPosts.AddAsync(post);
+                await _unitOfWork.CompleteAsync();
+                await tx.CommitAsync();
+            }
 
             TempData["SuccessMessage"] = isOpponent
                 ? "Đã đăng kèo tìm đối! Các đội khác sẽ gửi lời nhận kèo, bạn chọn 1 đội phù hợp để chốt."
@@ -429,35 +480,46 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(Detail), new { id = matchPostId });
             }
 
-            var existingRequest = post.JoinRequests.FirstOrDefault(r => r.UserId == currentUserId);
-            // Kèo Tìm đối: đội từng bị từ chối / bị hủy chốt được gửi lại khi kèo mở lại
-            if (existingRequest != null && isOpponent && existingRequest.Status == JoinRequestStatus.Rejected)
+            var tooLong = contactPhone?.Trim().Length > 20 ? "Số điện thoại tối đa 20 ký tự."
+                : preferredPosition?.Trim().Length > 100 ? "Vị trí sở trường tối đa 100 ký tự."
+                : message?.Trim().Length > 300 ? "Lời nhắn tối đa 300 ký tự."
+                : null;
+            if (tooLong != null) return BackToDetail(matchPostId, tooLong);
+
+            var alreadySent = isOpponent ? "Bạn đã gửi lời nhận kèo này rồi." : "Bạn đã gửi yêu cầu gia nhập kèo này rồi.";
+            var request = post.JoinRequests.FirstOrDefault(r => r.UserId == currentUserId);
+            // Kèo Tìm đối: đội từng bị từ chối / bị hủy chốt được gửi lại khi kèo mở lại (dùng lại yêu cầu cũ).
+            // Kèo Tìm đồng đội: đội trưởng đã từ chối / cho rời đội thì không gửi lại được, tránh làm phiền.
+            if (request != null && !(isOpponent && request.Status == JoinRequestStatus.Rejected))
             {
-                _unitOfWork.MatchJoinRequests.Remove(existingRequest);
-                existingRequest = null;
+                return BackToDetail(matchPostId, request.Status == JoinRequestStatus.Rejected
+                    ? "Đội trưởng đã từ chối yêu cầu của bạn vào kèo này. Hãy thử tìm kèo khác nhé!"
+                    : alreadySent);
             }
-            if (existingRequest != null)
+
+            var clash = await MatchPostQueries.FindOverlapAsync(_unitOfWork.Context, currentUserId, post.MatchDate, post.StartTime, post.EndTime,
+                excludePostId: post.Id, includeOwnPosts: true);
+            if (clash != null)
             {
-                TempData["ErrorMessage"] = isOpponent ? "Bạn đã gửi lời nhận kèo này rồi." : "Bạn đã gửi yêu cầu gia nhập kèo này rồi.";
-                return RedirectToAction(nameof(Detail), new { id = matchPostId });
+                return BackToDetail(matchPostId, $"Bạn đã có kèo trùng giờ: {clash}. Hãy rút khỏi kèo đó trước khi xin vào kèo này.");
             }
 
             // Không nhập SĐT thì lấy số trong hồ sơ tài khoản (không tự điền số giả)
             if (string.IsNullOrWhiteSpace(contactPhone))
                 contactPhone = (await _unitOfWork.Context.Users.FindAsync(currentUserId))?.PhoneNumber;
 
-            var request = new MatchJoinRequest
+            if (request == null)
             {
-                MatchPostId = matchPostId,
-                UserId = currentUserId,
-                PreferredPosition = isOpponent ? null : preferredPosition,
-                ContactPhone = string.IsNullOrWhiteSpace(contactPhone) ? null : contactPhone.Trim(),
-                Message = !string.IsNullOrWhiteSpace(message) ? message.Trim()
-                    : isOpponent ? "Đội mình muốn nhận kèo giao lưu, liên hệ mình nhé!"
-                    : "Xin chào Đội trưởng, cho mình đăng ký 1 slot nhé!",
-                Status = JoinRequestStatus.Pending,
-                CreatedAt = DateTime.UtcNow
-            };
+                request = new MatchJoinRequest { MatchPostId = matchPostId, UserId = currentUserId };
+                await _unitOfWork.MatchJoinRequests.AddAsync(request);
+            }
+            request.PreferredPosition = isOpponent ? null : preferredPosition?.Trim();
+            request.ContactPhone = string.IsNullOrWhiteSpace(contactPhone) ? null : contactPhone.Trim();
+            request.Message = !string.IsNullOrWhiteSpace(message) ? message.Trim()
+                : isOpponent ? "Đội mình muốn nhận kèo giao lưu, liên hệ mình nhé!"
+                : "Xin chào Đội trưởng, cho mình đăng ký 1 slot nhé!";
+            request.Status = JoinRequestStatus.Pending;
+            request.CreatedAt = DateTime.UtcNow;
 
             if (isOpponent)
             {
@@ -466,8 +528,16 @@ namespace DACN.Controllers
                 request.TeamSize = Math.Clamp(teamSize ?? post.OpponentSize(), 1, MatchTeams.MaxPlayersPerTeam);
             }
 
-            await _unitOfWork.MatchJoinRequests.AddAsync(request);
-            await _unitOfWork.CompleteAsync();
+            try
+            {
+                await _unitOfWork.CompleteAsync();
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+            {
+                // Bấm gửi nhiều lần cùng lúc: chỉ mục duy nhất (MatchPostId, UserId) giữ lại đúng 1 yêu cầu
+                _unitOfWork.Context.ChangeTracker.Clear();
+                return BackToDetail(matchPostId, alreadySent);
+            }
 
             if (isOpponent)
             {
@@ -514,56 +584,92 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(Detail), new { id = request.MatchPostId });
             }
 
-            // Kèo đã hủy: không nhận thêm người / đội (tránh kèo chuyển sang "Đã đủ" và hiện lại ở sảnh)
-            if (accept && request.MatchPost.IsCancelled())
+            var post = request.MatchPost;
+
+            // Kèo đã hủy / đã tới giờ đá: không nhận thêm người, thêm đội
+            if (accept && post.AcceptBlockReason(DateTime.Now) is { } acceptBlock)
             {
-                TempData["ErrorMessage"] = "Kèo này đã bị hủy vì đơn đặt sân đã hủy nên không thể nhận thêm người.";
-                return RedirectToAction(nameof(Detail), new { id = request.MatchPostId });
+                return BackToDetail(post.Id, acceptBlock);
             }
 
-            if (request.MatchPost.IsOpponentSearch())
+            if (post.IsOpponentSearch())
             {
                 return await ReviewOpponentTeamAsync(request, accept);
+            }
+
+            if (request.Status == JoinRequestStatus.Accepted && !accept)
+            {
+                return await RemoveTeammateAsync(request);
             }
 
             // Chỉ duyệt yêu cầu đang chờ — tránh bấm 2 lần làm cộng slot 2 lần
             if (request.Status != JoinRequestStatus.Pending)
             {
-                TempData["ErrorMessage"] = "Yêu cầu này đã được xử lý trước đó.";
-                return RedirectToAction(nameof(Detail), new { id = request.MatchPostId });
+                return BackToDetail(post.Id, "Yêu cầu này đã được xử lý trước đó.");
             }
 
             if (accept)
             {
-                if (request.MatchPost.CurrentSlots >= request.MatchPost.TotalSlots)
+                if (post.CurrentSlots >= post.TotalSlots)
                 {
-                    TempData["ErrorMessage"] = "Kèo đã đủ số lượng thành viên, không thể nhận thêm.";
-                    return RedirectToAction(nameof(Detail), new { id = request.MatchPostId });
+                    return BackToDetail(post.Id, "Kèo đã đủ số lượng thành viên, không thể nhận thêm.");
                 }
+
+                await using var tx = await _unitOfWork.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+                if (await PlayerClashAsync(request) is { } clashMessage) return BackToDetail(post.Id, clashMessage);
 
                 request.Status = JoinRequestStatus.Accepted;
-                request.MatchPost.CurrentSlots += 1;
+                post.CurrentSlots += 1;
+                if (post.CurrentSlots >= post.TotalSlots) post.Status = MatchPostStatus.Full;
 
-                if (request.MatchPost.CurrentSlots >= request.MatchPost.TotalSlots)
-                {
-                    request.MatchPost.Status = MatchPostStatus.Full;
-                }
-
-                TempData["SuccessMessage"] = "Đã chấp nhận thành viên vào đội!";
+                if (!await TrySaveAsync(post)) return BackToDetail(post.Id, StaleMessage);
+                await tx.CommitAsync();
             }
             else
             {
                 request.Status = JoinRequestStatus.Rejected;
-                TempData["SuccessMessage"] = "Đã từ chối yêu cầu tham gia.";
+                if (!await TrySaveAsync(post)) return BackToDetail(post.Id, StaleMessage);
             }
 
-            await _unitOfWork.CompleteAsync();
+            TempData["SuccessMessage"] = accept ? "Đã chấp nhận thành viên vào đội!" : "Đã từ chối yêu cầu tham gia.";
             await _notifications.NotifyUserAsync(request.UserId,
                 accept ? $"Bạn đã được nhận vào kèo \"{request.MatchPost.Title}\"" : $"Yêu cầu vào kèo \"{request.MatchPost.Title}\" bị từ chối",
                 accept ? $"Hẹn gặp ngày {request.MatchPost.MatchDate:dd/MM} lúc {DACN.Services.BookingRules.Hm(request.MatchPost.StartTime)} tại {request.MatchPost.VenueName}. Liên hệ đội trưởng: {request.MatchPost.ContactPhone}."
                        : "Đội trưởng đã chọn đủ người phù hợp. Hãy thử tìm kèo khác nhé!",
                 $"/Teamwork/Detail/{request.MatchPostId}", accept ? "bi-people-fill" : "bi-person-x", accept ? "green" : "slate");
             return RedirectToAction(nameof(Detail), new { id = request.MatchPostId });
+        }
+
+        /// <summary>
+        /// Người xin vào đã có kèo khác trùng giờ (họ gửi nhiều nơi, nơi khác duyệt trước). Gọi trong transaction duyệt:
+        /// khóa theo người chơi nên 2 đội trưởng duyệt cùng 1 người cùng lúc thì chỉ 1 bên nhận được.
+        /// </summary>
+        private async Task<string?> PlayerClashAsync(MatchJoinRequest request)
+        {
+            var post = request.MatchPost!;
+            await AppLock.AcquireAsync(_unitOfWork.Context, PlayerLock(request.UserId));
+            var clash = await MatchPostQueries.FindOverlapAsync(_unitOfWork.Context, request.UserId, post.MatchDate, post.StartTime, post.EndTime,
+                excludePostId: post.Id, includeOwnPosts: true);
+            return clash == null ? null
+                : $"{request.User?.FullName ?? "Người chơi này"} đã có kèo khác trùng giờ nên không nhận được nữa. Bạn có thể từ chối yêu cầu này.";
+        }
+
+        /// <summary>Kèo Tìm đồng đội: đội trưởng cho một thành viên đã nhận rời đội → trả lại 1 chỗ và mở lại kèo nếu đang đủ người.</summary>
+        private async Task<IActionResult> RemoveTeammateAsync(MatchJoinRequest request)
+        {
+            var post = request.MatchPost!;
+            if (post.LineupLockReason(DateTime.Now) is { } locked) return BackToDetail(post.Id, locked);
+
+            request.Status = JoinRequestStatus.Rejected;
+            post.CurrentSlots = Math.Max(1, post.CurrentSlots - 1);
+            if (post.Status == MatchPostStatus.Full && !post.IsCancelled()) post.Status = MatchPostStatus.Open;
+            if (!await TrySaveAsync(post)) return BackToDetail(post.Id, StaleMessage);
+
+            await _notifications.NotifyUserAsync(request.UserId, $"Bạn không còn trong kèo \"{post.Title}\"",
+                $"Đội trưởng đã cập nhật danh sách trận ngày {post.MatchDate:dd/MM} lúc {BookingRules.Hm(post.StartTime)}. Hãy thử tìm kèo khác nhé!",
+                $"/Teamwork/Detail/{post.Id}", "bi-person-x", "slate", sendEmail: true);
+            TempData["SuccessMessage"] = $"Đã cho {request.User?.FullName ?? "thành viên"} rời đội. Kèo còn thiếu {Math.Max(0, post.TotalSlots - post.CurrentSlots)} người.";
+            return RedirectToAction(nameof(Detail), new { id = post.Id });
         }
 
         /// <summary>
@@ -579,9 +685,10 @@ namespace DACN.Controllers
             // Hủy chốt đội đã nhận (đội bên kia báo bận, không liên lạc được...)
             if (request.Status == JoinRequestStatus.Accepted && !accept)
             {
+                if (post.LineupLockReason(DateTime.Now) is { } locked) return BackToDetail(post.Id, locked);
                 request.Status = JoinRequestStatus.Rejected;
                 if (post.Status == MatchPostStatus.Full) post.Status = MatchPostStatus.Open;
-                await _unitOfWork.CompleteAsync();
+                if (!await TrySaveAsync(post)) return BackToDetail(post.Id, StaleMessage);
                 await _notifications.NotifyUserAsync(request.UserId, $"Kèo \"{post.Title}\" đã hủy chốt với đội bạn",
                     $"Đội trưởng {post.HostTeamName()} đã hủy chốt trận {when}. Hãy tìm kèo khác nhé!",
                     $"/Teamwork/Detail/{post.Id}", "bi-x-circle", "slate");
@@ -598,7 +705,7 @@ namespace DACN.Controllers
             if (!accept)
             {
                 request.Status = JoinRequestStatus.Rejected;
-                await _unitOfWork.CompleteAsync();
+                if (!await TrySaveAsync(post)) return BackToDetail(post.Id, StaleMessage);
                 await _notifications.NotifyUserAsync(request.UserId, $"Kèo \"{post.Title}\" chưa phù hợp với đội bạn",
                     "Đội trưởng bên kia đã từ chối lời nhận kèo. Hãy thử tìm đối khác nhé!",
                     $"/Teamwork/Detail/{post.Id}", "bi-x-circle", "slate");
@@ -612,13 +719,17 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(Detail), new { id = post.Id });
             }
 
+            await using var tx = await _unitOfWork.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            if (await PlayerClashAsync(request) is { } clashMessage) return BackToDetail(post.Id, clashMessage);
+
             request.Status = JoinRequestStatus.Accepted;
             post.Status = MatchPostStatus.Full;
             var others = post.JoinRequests
                 .Where(r => r.Id != request.Id && r.Status == JoinRequestStatus.Pending)
                 .ToList();
             foreach (var r in others) r.Status = JoinRequestStatus.Rejected;
-            await _unitOfWork.CompleteAsync();
+            if (!await TrySaveAsync(post)) return BackToDetail(post.Id, StaleMessage);
+            await tx.CommitAsync();
 
             await _notifications.NotifyUserAsync(request.UserId, $"Đội bạn đã được chốt kèo \"{post.Title}\"",
                 $"{teamName} gặp {post.HostTeamName()} {when}. Liên hệ đội trưởng: {post.ContactPhone}.",
@@ -644,6 +755,7 @@ namespace DACN.Controllers
 
             var myPosts = await _unitOfWork.MatchPosts.Query()
                 .Include(p => p.SportType)
+                .Include(p => p.Booking)
                 .Include(p => p.JoinRequests)
                     .ThenInclude(r => r.User)
                 .Where(p => p.CreatorId == currentUserId)
@@ -656,6 +768,8 @@ namespace DACN.Controllers
                     .ThenInclude(p => p!.SportType)
                 .Include(r => r.MatchPost)
                     .ThenInclude(p => p!.Creator)
+                .Include(r => r.MatchPost)
+                    .ThenInclude(p => p!.Booking)
                 .Where(r => r.UserId == currentUserId)
                 .OrderByDescending(r => r.CreatedAt)
                 .ToListAsync();
@@ -699,7 +813,7 @@ namespace DACN.Controllers
             }
 
             post.Status = post.Status == MatchPostStatus.Open ? MatchPostStatus.Full : MatchPostStatus.Open;
-            await _unitOfWork.CompleteAsync();
+            if (!await TrySaveAsync(post)) return BackToDetail(id, StaleMessage);
 
             TempData["SuccessMessage"] = post.IsOpponentSearch()
                 ? $"Đã cập nhật trạng thái kèo sang: [{(post.Status == MatchPostStatus.Open ? "Đang nhận đối" : "Tạm ngừng nhận đối")}]"
@@ -730,7 +844,21 @@ namespace DACN.Controllers
 
             var post = request.MatchPost;
             bool isOpponent = post?.IsOpponentSearch() == true;
-            bool acceptedTeamLeft = isOpponent && request.Status == JoinRequestStatus.Accepted;
+            bool wasAccepted = request.Status == JoinRequestStatus.Accepted;
+            bool acceptedTeamLeft = isOpponent && wasAccepted;
+
+            if (request.Status == JoinRequestStatus.Rejected)
+            {
+                // Không cho xóa rồi gửi lại: đội trưởng đã từ chối thì kết quả được giữ nguyên
+                TempData["ErrorMessage"] = "Yêu cầu này đã được đội trưởng xử lý nên không hủy được nữa.";
+                return RedirectToAction(nameof(MyMatches));
+            }
+
+            if (wasAccepted && post?.LineupLockReason(DateTime.Now) is { } locked)
+            {
+                TempData["ErrorMessage"] = locked;
+                return RedirectToAction(nameof(MyMatches));
+            }
 
             if (acceptedTeamLeft)
             {
@@ -748,8 +876,18 @@ namespace DACN.Controllers
             }
 
             _unitOfWork.MatchJoinRequests.Remove(request);
-            await _unitOfWork.CompleteAsync();
+            if (!await TrySaveAsync(post))
+            {
+                TempData["ErrorMessage"] = StaleMessage;
+                return RedirectToAction(nameof(MyMatches));
+            }
 
+            if (wasAccepted && !isOpponent)
+            {
+                await _notifications.NotifyUserAsync(post!.CreatorId, $"Một thành viên đã rút khỏi kèo \"{post.Title}\"",
+                    $"{User.FindFirstValue("FullName") ?? "Thành viên"} không tham gia nữa. Kèo còn thiếu {Math.Max(0, post.TotalSlots - post.CurrentSlots)} người.",
+                    $"/Teamwork/Detail/{post.Id}", "bi-person-dash", "amber");
+            }
             if (acceptedTeamLeft)
             {
                 await _notifications.NotifyUserAsync(post!.CreatorId, $"Đội \"{request.TeamName ?? "đối thủ"}\" đã rút khỏi kèo",
@@ -768,7 +906,10 @@ namespace DACN.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeletePost(int id)
         {
-            var post = await _unitOfWork.MatchPosts.GetByIdAsync(id);
+            var post = await _unitOfWork.MatchPosts.Query()
+                .Include(p => p.Booking)
+                .Include(p => p.JoinRequests)
+                .FirstOrDefaultAsync(p => p.Id == id);
             if (post == null)
             {
                 TempData["ErrorMessage"] = "Kèo không tồn tại.";
@@ -782,10 +923,33 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(MyMatches));
             }
 
-            _unitOfWork.MatchPosts.Remove(post);
-            await _unitOfWork.CompleteAsync();
+            // Trận chưa diễn ra: báo cho người đã xin / đã được nhận, không để họ vẫn tới sân
+            var playerIds = !post.IsCancelled() && post.StartsAt() > DateTime.Now
+                ? post.JoinRequests.Where(r => r.Status != JoinRequestStatus.Rejected).Select(r => r.UserId).Distinct().ToList()
+                : new List<string>();
 
-            TempData["SuccessMessage"] = "Đã xóa bài đăng tìm kèo thành công.";
+            _unitOfWork.MatchPosts.Remove(post);
+            try
+            {
+                await _unitOfWork.CompleteAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                _unitOfWork.Context.ChangeTracker.Clear();
+                TempData["ErrorMessage"] = StaleMessage;
+                return RedirectToAction(nameof(MyMatches));
+            }
+
+            foreach (var userId in playerIds)
+            {
+                await _notifications.NotifyUserAsync(userId, $"Kèo \"{post.Title}\" đã bị hủy",
+                    $"Đội trưởng đã xóa kèo ngày {post.MatchDate:dd/MM} lúc {BookingRules.Hm(post.StartTime)} tại {post.VenueName}. Hãy thử tìm kèo khác nhé!",
+                    "/Teamwork", "bi-calendar-x", "red", sendEmail: true);
+            }
+
+            TempData["SuccessMessage"] = playerIds.Count > 0
+                ? $"Đã xóa bài đăng và báo cho {playerIds.Count} người đã đăng ký."
+                : "Đã xóa bài đăng tìm kèo thành công.";
             return RedirectToAction(nameof(MyMatches));
         }
     }

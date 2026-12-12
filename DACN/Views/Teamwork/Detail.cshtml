@@ -25,7 +25,13 @@
     var awaySize = p.OpponentSize();
     // Người xem là đội trưởng / đội đã được chốt thì thấy SĐT của nhau
     var canSeeOpponentPhone = Model.IsCreator || (opponent != null && Model.MyRequest?.Id == opponent.Id);
-    bool closedForJoin = p.Status != MatchPostStatus.Open || (isOpp ? opponent != null : p.CurrentSlots >= p.TotalSlots);
+    // SĐT đội trưởng chỉ hiện với người đã được nhận vào kèo (trang này ai cũng mở được, kể cả chưa đăng nhập)
+    var canSeeHostPhone = Model.IsCreator || Model.HasJoined;
+    bool isFinished = p.IsFinished(DateTime.Now);
+    bool hasStarted = p.StartsAt() <= DateTime.Now;
+    var myId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    bool wasRejected = !isOpp && myId != null && p.JoinRequests.Any(r => r.UserId == myId && r.Status == JoinRequestStatus.Rejected);
+    bool closedForJoin = hasStarted || p.Status != MatchPostStatus.Open || (isOpp ? opponent != null : p.CurrentSlots >= p.TotalSlots);
     // Kèo đã hủy theo đơn đặt sân: không mở lại, không nhận thêm người
     bool isCancelled = p.IsCancelled();
     var toggleBlockReason = p.ToggleStatusBlockReason(DateTime.Now);
@@ -46,6 +52,10 @@
             @if (isCancelled)
             {
                 <span class="badge-soft danger"><i class="bi bi-x-circle"></i> Đã hủy</span>
+            }
+            else if (isFinished)
+            {
+                <span class="badge-soft info"><i class="bi bi-flag"></i> Đã kết thúc</span>
             }
             else if (isOpp && opponent != null)
             {
@@ -144,7 +154,7 @@
                                 </div>
                             }
                         </div>
-                        @if (Model.IsCreator && opponent != null)
+                        @if (Model.IsCreator && opponent != null && !hasStarted)
                         {
                             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-3 border-top">
                                 <span class="small text-muted">Đội bên kia báo bận hoặc không liên lạc được? Hủy chốt để nhận đội khác.</span>
@@ -181,10 +191,22 @@
                             <div class="col-md-6">
                                 <div class="court-row">
                                     <span class="avatar">@Ini(m.User?.FullName)</span>
-                                    <div class="min-w-0">
+                                    <div class="min-w-0 flex-grow-1">
                                         <div class="fw-semibold text-ink text-truncate">@(m.User?.FullName ?? "Thành viên")</div>
                                         <div class="small text-muted">@(m.PreferredPosition ?? "Vị trí tự do")</div>
+                                        @if (Model.IsCreator && !string.IsNullOrWhiteSpace(m.ContactPhone))
+                                        {
+                                            <div class="small text-success"><i class="bi bi-telephone me-1"></i>@m.ContactPhone</div>
+                                        }
                                     </div>
+                                    @if (Model.IsCreator && !hasStarted)
+                                    {
+                                        <form asp-action="ApproveRequest" method="post" onsubmit="return confirm('Cho người này rời đội? Họ sẽ được báo và không xin lại vào kèo này được.');">
+                                            <input type="hidden" name="requestId" value="@m.Id" />
+                                            <input type="hidden" name="accept" value="false" />
+                                            <button type="submit" class="btn btn-light btn-sm text-danger" title="Cho rời đội" aria-label="Cho @(m.User?.FullName ?? "thành viên") rời đội"><i class="bi bi-person-dash"></i></button>
+                                        </form>
+                                    }
                                 </div>
                             </div>
                         }
@@ -236,7 +258,7 @@
                                     <form asp-action="ApproveRequest" method="post">
                                         <input type="hidden" name="requestId" value="@req.Id" />
                                         <input type="hidden" name="accept" value="true" />
-                                        <button type="submit" class="btn btn-primary btn-sm" disabled="@(opponent != null || isCancelled)"><i class="bi bi-shield-check me-1"></i>Chốt đối</button>
+                                        <button type="submit" class="btn btn-primary btn-sm" disabled="@(opponent != null || isCancelled || hasStarted)"><i class="bi bi-shield-check me-1"></i>Chốt đối</button>
                                     </form>
                                     <form asp-action="ApproveRequest" method="post">
                                         <input type="hidden" name="requestId" value="@req.Id" />
@@ -279,7 +301,7 @@
                                     <form asp-action="ApproveRequest" method="post">
                                         <input type="hidden" name="requestId" value="@req.Id" />
                                         <input type="hidden" name="accept" value="true" />
-                                        <button type="submit" class="btn btn-primary btn-sm" disabled="@isCancelled"><i class="bi bi-check-lg me-1"></i>Duyệt</button>
+                                        <button type="submit" class="btn btn-primary btn-sm" disabled="@(isCancelled || hasStarted)"><i class="bi bi-check-lg me-1"></i>Duyệt</button>
                                     </form>
                                     <form asp-action="ApproveRequest" method="post">
                                         <input type="hidden" name="requestId" value="@req.Id" />
@@ -320,11 +342,11 @@
                     else if (Model.HasJoined)
                     {
                         <div class="alert alert-success small"><i class="bi bi-check-circle me-1"></i>@(isOpp ? "Đội bạn đã được chốt làm đối thủ. Liên hệ đội trưởng bên kia để thống nhất màu áo, tiền sân nhé!" : "Bạn đã là thành viên của trận này. Nhớ đến đúng giờ nhé!")</div>
-                        @if (isOpp && Model.MyRequest != null)
+                        @if (Model.MyRequest != null && !hasStarted)
                         {
-                            <form asp-action="CancelRequest" method="post" class="mb-3" onsubmit="return confirm('Đội bạn sẽ rút khỏi kèo đã chốt. Tiếp tục?');">
+                            <form asp-action="CancelRequest" method="post" class="mb-3" onsubmit="return confirm('@(isOpp ? "Đội bạn sẽ rút khỏi kèo đã chốt. Tiếp tục?" : "Bạn sẽ rời khỏi đội và trả lại chỗ cho người khác. Tiếp tục?")');">
                                 <input type="hidden" name="requestId" value="@Model.MyRequest.Id" />
-                                <button type="submit" class="btn btn-light w-100 text-danger btn-sm">Rút đội khỏi kèo</button>
+                                <button type="submit" class="btn btn-light w-100 text-danger btn-sm">@(isOpp ? "Rút đội khỏi kèo" : "Rời đội")</button>
                             </form>
                         }
                     }
@@ -339,9 +361,14 @@
                             </form>
                         }
                     }
+                    else if (wasRejected)
+                    {
+                        <div class="alert alert-secondary small" style="background: var(--line-2); border-color: var(--line);"><i class="bi bi-x-circle me-1"></i>Đội trưởng đã từ chối yêu cầu của bạn vào kèo này.</div>
+                        <a asp-action="Index" class="btn btn-light w-100 mb-3"><i class="bi bi-search me-1"></i>Tìm kèo khác</a>
+                    }
                     else if (closedForJoin)
                     {
-                        <div class="alert alert-secondary small" style="background: var(--line-2); border-color: var(--line);"><i class="bi bi-lock me-1"></i>@(isOpp ? "Kèo đã có đối hoặc đang tạm ngừng nhận đối." : "Kèo đã đủ người hoặc đã đóng.")</div>
+                        <div class="alert alert-secondary small" style="background: var(--line-2); border-color: var(--line);"><i class="bi bi-lock me-1"></i>@(isCancelled ? "Kèo đã bị hủy." : isFinished ? "Trận đấu đã kết thúc." : hasStarted ? "Trận đấu đã bắt đầu, không nhận thêm người." : isOpp ? "Kèo đã có đối hoặc đang tạm ngừng nhận đối." : "Kèo đã đủ người hoặc đã đóng.")</div>
                         @if (isOpp)
                         {
                             <a asp-action="Index" asp-route-postType="@MatchPostType.FindOpponent" class="btn btn-light w-100 mb-3"><i class="bi bi-search me-1"></i>Tìm kèo đối khác</a>
@@ -366,7 +393,14 @@
                     <div class="p-3 rounded-3 mb-3" style="background: var(--line-2);">
                         <div class="small text-muted mb-1">Liên hệ đội trưởng</div>
                         <div class="fw-semibold text-ink">@(p.Creator?.FullName ?? "Đội trưởng")</div>
-                        <div class="fw-bold fs-5 text-success"><i class="bi bi-telephone me-1"></i>@p.ContactPhone</div>
+                        @if (canSeeHostPhone)
+                        {
+                            <div class="fw-bold fs-5 text-success"><i class="bi bi-telephone me-1"></i>@p.ContactPhone</div>
+                        }
+                        else
+                        {
+                            <div class="small text-muted"><i class="bi bi-lock me-1"></i>Số điện thoại hiện sau khi @(isOpp ? "đội bạn được chốt" : "bạn được nhận") vào kèo.</div>
+                        }
                     </div>
                     <div class="d-grid gap-2">
                         <a href="https://www.google.com/maps/dir/?api=1&destination=@Uri.EscapeDataString(p.VenueAddress ?? p.VenueName)" target="_blank" rel="noopener" class="btn btn-light btn-sm"><i class="bi bi-sign-turn-right me-1"></i>Chỉ đường</a>
@@ -408,11 +442,11 @@
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="jPhone">Số điện thoại / Zalo đội trưởng</label>
-                                <input type="tel" id="jPhone" name="contactPhone" class="form-control" placeholder="Để đội bên kia liên hệ" required />
+                                <input type="tel" id="jPhone" name="contactPhone" class="form-control" maxlength="20" placeholder="Để đội bên kia liên hệ" required />
                             </div>
                             <div class="mb-2">
                                 <label class="form-label" for="jMsg">Lời nhắn</label>
-                                <textarea id="jMsg" name="message" class="form-control" rows="3" placeholder="Đội mình trình độ trung bình, đá vui vẻ, áo xanh. Chia đôi tiền sân ok!"></textarea>
+                                <textarea id="jMsg" name="message" class="form-control" rows="3" maxlength="300" placeholder="Đội mình trình độ trung bình, đá vui vẻ, áo xanh. Chia đôi tiền sân ok!"></textarea>
                             </div>
                             <div class="small text-muted"><i class="bi bi-shield-check text-success me-1"></i>Khi được chốt, hai đội sẽ thấy số điện thoại của nhau để thống nhất chi tiết.</div>
                         </div>
@@ -430,15 +464,15 @@
                     <div class="modal-body">
                         <div class="mb-3">
                             <label class="form-label" for="jPos">Vị trí sở trường</label>
-                            <input type="text" id="jPos" name="preferredPosition" class="form-control" placeholder="VD: Tiền vệ, thủ môn, đánh đôi..." required />
+                            <input type="text" id="jPos" name="preferredPosition" class="form-control" maxlength="100" placeholder="VD: Tiền vệ, thủ môn, đánh đôi..." required />
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="jPhone">Số điện thoại / Zalo</label>
-                            <input type="tel" id="jPhone" name="contactPhone" class="form-control" placeholder="Để đội trưởng liên hệ" required />
+                            <input type="tel" id="jPhone" name="contactPhone" class="form-control" maxlength="20" placeholder="Để đội trưởng liên hệ" required />
                         </div>
                         <div class="mb-2">
                             <label class="form-label" for="jMsg">Lời nhắn</label>
-                            <textarea id="jMsg" name="message" class="form-control" rows="3" placeholder="Chào đội trưởng, cho mình tham gia trận này nhé!"></textarea>
+                            <textarea id="jMsg" name="message" class="form-control" rows="3" maxlength="300" placeholder="Chào đội trưởng, cho mình tham gia trận này nhé!"></textarea>
                         </div>
                         <div class="small text-muted"><i class="bi bi-shield-check text-success me-1"></i>Cam kết đến đúng giờ và chơi fair-play.</div>
                     </div>
@@ -463,7 +497,7 @@
                     <div class="modal-body p-4 text-center">
                         <span class="icon-bubble lg red mb-3"><i class="bi bi-trash"></i></span>
                         <h5 class="fw-bold">Xóa bài đăng này?</h5>
-                        <p class="text-muted small mb-0">Các yêu cầu tham gia cũng sẽ bị xóa. Hành động này không thể hoàn tác.</p>
+                        <p class="text-muted small mb-0">Những người đã xin hoặc đã được nhận vào kèo sẽ được báo là kèo bị hủy. Hành động này không thể hoàn tác.</p>
                     </div>
                     <div class="modal-footer justify-content-center">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>

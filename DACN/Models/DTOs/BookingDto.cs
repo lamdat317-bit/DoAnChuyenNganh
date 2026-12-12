@@ -22,5 +22,8 @@ namespace DACN.Models.DTOs
         public string? Note { get; set; }
 
         public List<int>? SelectedServiceIds { get; set; } = new();
+
+        /// <summary>Số lượng của từng dịch vụ đã chọn (Id dịch vụ → số lượng). Không gửi thì tính là 1.</summary>
+        public Dictionary<int, int>? ServiceQuantities { get; set; }
     }
 }
