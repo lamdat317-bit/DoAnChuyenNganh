@@ -53,6 +53,13 @@ namespace DACN.Areas.Admin.Controllers
             ViewBag.TotalManagers = roles.Count(r => r == UserRole.FacilityManager);
             ViewBag.TotalOwners = roles.Count(r => r == UserRole.Owner);
 
+            // Đang hoạt động: truy cập trong vài phút gần nhất, chưa đăng xuất, không bị khóa
+            var onlineSince = UserPresence.OnlineSinceUtc(DateTime.UtcNow);
+            var nowOffset = DateTimeOffset.UtcNow;
+            ViewBag.OnlineCount = await _userManager.Users.CountAsync(u => u.LastSeenAt > onlineSince
+                && (u.LastSignedOutAt == null || u.LastSeenAt > u.LastSignedOutAt)
+                && (u.LockoutEnd == null || u.LockoutEnd <= nowOffset));
+
             var users = await query.OrderByDescending(u => u.CreatedAt).ToListAsync();
 
             // Cụm sân mà từng Quản lý sân đang được giao (hiển thị cạnh vai trò)
@@ -212,6 +219,9 @@ namespace DACN.Areas.Admin.Controllers
 
                 // Tin nhắn nội bộ (khóa ngoại Restrict tới tài khoản)
                 await db.DirectMessages.Where(m => m.SenderId == id || m.RecipientId == id).ExecuteDeleteAsync();
+
+                // Lượt nạp VNPay bỏ dở / thất bại (không có tiền vào ví). Lượt thành công luôn có giao dịch ví nên đã bị chặn ở trên
+                await db.VnPayTopUps.Where(t => t.UserId == id && t.BankTransactionId == null).ExecuteDeleteAsync();
 
                 var result = await _userManager.DeleteAsync(user);
                 if (result.Succeeded)

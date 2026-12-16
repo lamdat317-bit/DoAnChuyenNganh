@@ -4,13 +4,15 @@
     ViewData["Title"] = "Internet Banking";
     var a = Model.Account;
     var returnUrl = ViewBag.ReturnUrl as string;
+    bool vnPayEnabled = ViewBag.VnPayEnabled == true;
+    int vnPayExpireMinutes = ViewBag.VnPayExpireMinutes is int m ? m : 15;
+    var topUps = ViewBag.VnPayTopUps as List<DACN.Models.VnPayTopUp> ?? new();
     string Pretty(string no) => string.Join(" ", Enumerable.Range(0, (no.Length + 3) / 4).Select(i => no.Substring(i * 4, Math.Min(4, no.Length - i * 4))));
 }
 
 <div class="page-header">
     <div class="container" style="max-width: 980px;">
         <h1>Internet Banking</h1>
-        <p class="sub">Ví ngân hàng ảo DatSan247: nạp tiền, thanh toán đặt sân và nhận tiền hoàn ngay vào ví.</p>
     </div>
 </div>
 
@@ -36,9 +38,9 @@
         </div>
         <div class="col-lg-5">
             <div class="panel h-100">
-                <div class="panel-header"><h5 class="panel-title"><i class="bi bi-box-arrow-in-down"></i> Nạp tiền (giả lập)</h5></div>
+                <div class="panel-header"><h5 class="panel-title"><i class="bi bi-box-arrow-in-down"></i> Nạp tiền@(vnPayEnabled ? " qua VNPay" : "")</h5></div>
                 <div class="panel-body">
-                    <form asp-action="Deposit" method="post">
+                    <form asp-action="@(vnPayEnabled ? "VnPayCreate" : "Deposit")" method="post">
                         <input type="hidden" name="returnUrl" value="@returnUrl" />
                         <label class="form-label" for="amount">Số tiền</label>
                         <div class="input-group mb-2">
@@ -52,8 +54,14 @@
                                 <button type="button" class="btn btn-light btn-sm" data-amount="@preset">@Money.Vnd(preset)</button>
                             }
                         </div>
-                        <div class="form-text mb-3">Từ @Money.Vnd(PaymentPolicy.MinDeposit) đến @Money.Vnd(PaymentPolicy.MaxDeposit) mỗi lần. Đây là tiền ảo để demo, không liên quan ngân hàng thật.</div>
-                        <button type="submit" class="btn btn-primary w-100"><i class="bi bi-plus-circle me-1"></i>Nạp tiền</button>
+                        @if (vnPayEnabled)
+                        {
+                            <button type="submit" class="btn btn-primary w-100"><i class="bi bi-credit-card me-1"></i>Thanh toán qua VNPay</button>
+                        }
+                        else
+                        {
+                            <button type="submit" class="btn btn-primary w-100"><i class="bi bi-plus-circle me-1"></i>Nạp tiền</button>
+                        }
                         @if (!string.IsNullOrEmpty(returnUrl))
                         {
                             <a href="@returnUrl" class="btn btn-light w-100 mt-2"><i class="bi bi-arrow-left me-1"></i>Quay lại thanh toán</a>
@@ -63,6 +71,54 @@
             </div>
         </div>
     </div>
+
+    @if (vnPayEnabled && topUps.Any())
+    {
+        <div class="panel overflow-hidden mb-4">
+            <div class="panel-header"><h5 class="panel-title"><i class="bi bi-credit-card"></i> Lần nạp qua VNPay gần đây</h5></div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Thời gian</th>
+                            <th>Mã tham chiếu</th>
+                            <th>Trạng thái</th>
+                            <th>Mã GD VNPay</th>
+                            <th class="text-end">Số tiền</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var t in topUps)
+                        {
+                            // Bỏ dở trên trang VNPay quá thời hạn thanh toán: hiện "Hết hạn" (VNPay không còn nhận thanh toán cho mã này)
+                            bool expired = t.Status == DACN.Models.Enums.VnPayTopUpStatus.Pending && t.CreatedAt.AddMinutes(vnPayExpireMinutes + 5) < DateTime.UtcNow;
+                            var (text, tone, icon) = t.Status switch
+                            {
+                                DACN.Models.Enums.VnPayTopUpStatus.Succeeded => ("Thành công", "success", "bi-check-circle"),
+                                DACN.Models.Enums.VnPayTopUpStatus.Failed => ("Không thành công", "danger", "bi-x-circle"),
+                                _ when expired => ("Hết hạn", "neutral", "bi-hourglass-bottom"),
+                                _ => ("Đang chờ thanh toán", "warning", "bi-hourglass-split")
+                            };
+                            <tr>
+                                <td class="small text-nowrap">@t.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</td>
+                                <td class="small font-monospace">@t.TxnRef</td>
+                                <td>
+                                    <span class="badge-soft @tone"><i class="bi @icon"></i> @text</span>
+                                    @if (t.Status == DACN.Models.Enums.VnPayTopUpStatus.Failed)
+                                    {
+                                        <div class="small text-muted">@DACN.Services.VnPay.VnPayService.DescribeResponse(t.ResponseCode)</div>
+                                    }
+                                </td>
+                                @* Giao dịch bị hủy / lỗi VNPay gửi mã GD = 0 *@
+                                <td class="small">@(t.VnpTransactionNo is null or "0" ? "—" : t.VnpTransactionNo)@(t.BankCode != null ? $" · {t.BankCode}" : "")</td>
+                                <td class="text-end fw-bold text-nowrap">@Money.Vnd(t.Amount)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
 
     <div class="panel overflow-hidden">
         <div class="panel-header d-flex justify-content-between align-items-center">

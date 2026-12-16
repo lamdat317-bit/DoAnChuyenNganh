@@ -5,6 +5,7 @@
     var meId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
     var facilitiesByManager = ViewBag.FacilitiesByManager as Dictionary<string, List<string>> ?? new();
     var allFacilities = ViewBag.AllFacilities as List<DACN.Areas.Admin.Controllers.UserController.FacilityOption> ?? new();
+    var nowUtc = DateTime.UtcNow;
     string Ini(string n) => string.Concat(n.Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeLast(2).Select(w => char.ToUpper(w[0])));
 }
 
@@ -53,6 +54,9 @@
     </form>
 
     <div class="panel">
+        <div class="panel-header">
+            <span class="small text-muted"><span class="status-dot @((int)(ViewBag.OnlineCount ?? 0) > 0 ? "on" : "off") me-2"></span><strong class="text-ink">@ViewBag.OnlineCount</strong> tài khoản đang hoạt động <span class="d-none d-sm-inline">(đang mở web trong @DACN.Services.UserPresence.OnlineMinutes phút gần nhất)</span></span>
+        </div>
         <div class="table-wrap">
             <table class="table table-hover">
                 <thead>
@@ -104,10 +108,15 @@
                                 {
                                     <span class="badge-soft danger"><i class="bi bi-lock"></i> Đã khóa</span>
                                 }
+                                else if (DACN.Services.UserPresence.IsOnline(u, nowUtc))
+                                {
+                                    <span class="badge-soft success"><span class="status-dot on"></span> Đang hoạt động</span>
+                                }
                                 else
                                 {
-                                    <span class="badge-soft success"><span class="status-dot on"></span> Hoạt động</span>
+                                    <span class="badge-soft neutral"><span class="status-dot off"></span> Ngoại tuyến</span>
                                 }
+                                <div class="small text-muted mt-1" title="@(u.LastSeenAt is DateTime seenAt ? DateTime.SpecifyKind(seenAt, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm dd/MM/yyyy") : "")">@DACN.Services.UserPresence.LastSeenText(u.LastSeenAt, nowUtc)</div>
                             </td>
                             <td class="small text-muted">@u.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</td>
                             <td class="text-end">

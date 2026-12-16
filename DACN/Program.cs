@@ -82,8 +82,12 @@ builder.Services.AddScoped<IMessageService, MessageService>();
 // Ngân hàng ảo: ví người dùng, chuyển tiền có khóa dòng + transaction
 builder.Services.AddScoped<IBankService, BankService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
-builder.Services.AddMemoryCache(); // lưu mã OTP giả lập
+builder.Services.AddMemoryCache(); // lịch sử hội thoại / tạm dừng gọi Gemini của trợ lý chat
 builder.Services.AddSingleton(TimeProvider.System);
+
+// Nạp tiền vào ví qua cổng VNPay (sandbox: thẻ test, tiền giả). TmnCode / HashSecret đặt bằng user-secrets, xem README
+builder.Services.Configure<DACN.Services.VnPay.VnPayOptions>(builder.Configuration.GetSection(DACN.Services.VnPay.VnPayOptions.SectionName));
+builder.Services.AddScoped<DACN.Services.VnPay.IVnPayService, DACN.Services.VnPay.VnPayService>();
 
 // Trợ lý đặt sân trong khung chat: trợ lý offline trả lời bằng dữ liệu thật trong DB,
 // có Gemini API key (mục "Gemini", đặt key bằng user-secrets) thì Gemini hiểu câu hỏi và trả lời tự nhiên dựa trên dữ liệu đó
@@ -141,6 +145,13 @@ if (gemini.IsConfigured)
 else
     app.Logger.LogInformation("Trợ lý chat: chưa có Gemini API key, đang dùng trợ lý offline");
 
+// Ghi ra cửa sổ console đã cấu hình cổng VNPay chưa (không in khóa bí mật)
+var vnPay = app.Configuration.GetSection(DACN.Services.VnPay.VnPayOptions.SectionName).Get<DACN.Services.VnPay.VnPayOptions>() ?? new();
+if (vnPay.IsConfigured)
+    app.Logger.LogInformation("Nạp ví qua VNPay: đã cấu hình, cổng thanh toán {Url}", vnPay.PaymentUrl);
+else
+    app.Logger.LogInformation("Nạp ví qua VNPay: chưa có VnPay:TmnCode / VnPay:HashSecret, chỉ dùng nạp tiền giả lập");
+
 // 5. Cấu hình HTTP Request Pipeline
 if (!app.Environment.IsDevelopment())
 {
@@ -158,6 +169,7 @@ app.UseRouting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<DACN.Services.LastSeenMiddleware>(); // ghi lần truy cập gần nhất: trang Người dùng biết ai đang hoạt động
 app.UseRateLimiter(); // sau xác thực để đếm riêng từng tài khoản
 
 // 6. Định tuyến Areas (Admin / Owner)

@@ -169,7 +169,12 @@
                                 <div class="fw-semibold text-ink">@bk.BookingDate.ToString("dd/MM/yyyy")</div>
                                 <div class="small text-muted">@DACN.Services.BookingRules.Hm(bk.StartTime) – @DACN.Services.BookingRules.Hm(bk.EndTime)</div>
                             </td>
-                            <td class="text-end fw-bold">@bk.TotalAmount.ToString("N0")đ</td>
+                            <td class="text-end fw-bold">@bk.TotalAmount.ToString("N0")đ
+                                @if (bk.DiscountAmount > 0 && bk.MemberTier is DACN.Models.Enums.VipTier memberTier)
+                                {
+                                    <div class="small fw-normal text-success text-nowrap" title="Ưu đãi hạng thành viên của khách, đã trừ vào tiền sân">−@bk.DiscountAmount.ToString("N0")đ hạng @DACN.Services.MembershipPolicy.Label(memberTier)</div>
+                                }
+                            </td>
                             <td>
                                 <div class="d-flex flex-column align-items-start gap-1">
                                     <span class="badge-soft @payTone"><i class="bi @payIcon"></i> @payText</span>

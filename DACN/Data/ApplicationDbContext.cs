@@ -32,6 +32,7 @@ namespace DACN.Data
         public DbSet<RecentlyViewedFacility> RecentlyViewedFacilities => Set<RecentlyViewedFacility>();
         public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
         public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
+        public DbSet<VnPayTopUp> VnPayTopUps => Set<VnPayTopUp>();
         public DbSet<CourtMaintenance> CourtMaintenances => Set<CourtMaintenance>();
         public DbSet<CourtLink> CourtLinks => Set<CourtLink>();
         public DbSet<FacilityStaff> FacilityStaffs => Set<FacilityStaff>();
@@ -287,6 +288,16 @@ namespace DACN.Data
                     t.HasCheckConstraint("CK_BankTransactions_Amount_Positive", "[Amount] > 0");
                     t.HasCheckConstraint("CK_BankTransactions_From_Not_To", "[FromAccountId] IS NULL OR [FromAccountId] <> [ToAccountId]");
                 });
+            });
+
+            // Nạp tiền qua VNPay: mã tham chiếu duy nhất => mỗi lần nạp chỉ cộng tiền 1 lần
+            builder.Entity<VnPayTopUp>(entity =>
+            {
+                entity.HasIndex(t => t.TxnRef).IsUnique();
+                entity.HasIndex(t => new { t.UserId, t.CreatedAt });
+                entity.HasOne(t => t.User).WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(t => t.BankTransaction).WithMany().HasForeignKey(t => t.BankTransactionId).OnDelete(DeleteBehavior.Restrict);
+                entity.ToTable(t => t.HasCheckConstraint("CK_VnPayTopUps_Amount_Positive", "[Amount] > 0"));
             });
 
             builder.Entity<RecentlyViewedFacility>(entity =>

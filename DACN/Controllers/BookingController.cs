@@ -220,6 +220,8 @@ namespace DACN.Controllers
                     var currentUser = await _unitOfWork.Context.Users.FindAsync(currentUserId);
                     ViewBag.CurrentUserFullName = currentUser?.FullName;
                     ViewBag.CurrentUserPhone = currentUser?.PhoneNumber;
+                    // Hạng thành viên: trang đặt sân hiện trước số tiền được giảm
+                    ViewBag.Member = await Membership.GetStatusAsync(_unitOfWork.Context, currentUserId, DateTime.UtcNow);
                 }
 
                 var facilityOfCourt = await _unitOfWork.Courts.Query().Where(c => c.Id == courtId).Select(c => c.Facility).FirstOrDefaultAsync();
@@ -386,37 +388,21 @@ namespace DACN.Controllers
             return View(booking);
         }
 
-        // 5a. Thanh toán bằng ví - bước 1: xin mã OTP (giả lập: hiện trên màn hình + in ra console)
+        // 5. Thanh toán bằng ví: trừ ví khách, cộng ví chủ sân, đơn chuyển sang ĐÃ THANH TOÁN
         [Authorize]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> RequestPaymentOtp(int bookingId, [FromServices] IPaymentService payments)
+        public async Task<IActionResult> ConfirmPayment(int bookingId, [FromServices] IPaymentService payments)
         {
-            var result = await payments.RequestPaymentOtpAsync(bookingId, CurrentUserId);
+            var before = await Membership.GetStatusAsync(_unitOfWork.Context, CurrentUserId, DateTime.UtcNow);
+            var result = await payments.PayWithWalletAsync(bookingId, CurrentUserId);
             if (result.Success)
             {
-                TempData["PaymentOtp"] = result.Otp;
-                TempData["PaymentOtpExpires"] = result.OtpExpiresAtUtc!.Value.ToString("o");
-                TempData["SuccessMessage"] = result.Message;
-            }
-            else
-            {
-                TempData["ErrorMessage"] = result.Message;
-                if (result.InsufficientFunds) TempData["PaymentShortfall"] = result.Shortfall.ToString();
-            }
-            return RedirectToAction(nameof(Checkout), new { bookingId });
-        }
-
-        // 5b. Thanh toán bằng ví - bước 2: nhập OTP → trừ ví khách, cộng ví chủ sân, đơn chuyển sang ĐÃ THANH TOÁN
-        [Authorize]
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> ConfirmPayment(int bookingId, string? otp, [FromServices] IPaymentService payments)
-        {
-            var result = await payments.ConfirmPaymentAsync(bookingId, CurrentUserId, otp);
-            if (result.Success)
-            {
-                TempData["SuccessMessage"] = result.Message;
+                // Lần thanh toán này đủ để lên hạng: báo cho khách biết ưu đãi mới
+                var after = await Membership.GetStatusAsync(_unitOfWork.Context, CurrentUserId, DateTime.UtcNow);
+                TempData["SuccessMessage"] = after.Tier > before.Tier
+                    ? $"{result.Message} 🎉 Chúc mừng bạn đã lên hạng {after.Label}: được giảm {after.DiscountPercent}% tiền sân từ lần đặt sau."
+                    : result.Message;
                 return RedirectToAction(nameof(Confirmation), new { bookingId });
             }
             TempData["ErrorMessage"] = result.Message;

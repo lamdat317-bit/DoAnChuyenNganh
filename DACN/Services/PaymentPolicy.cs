@@ -10,13 +10,9 @@ namespace DACN.Services
         public const long MinDeposit = 10_000;
         public const long MaxDeposit = 50_000_000;
 
-        // ----- Giữ chỗ / OTP -----
+        // ----- Giữ chỗ -----
         /// <summary>Đơn PENDING chưa thanh toán quá ngần này phút thì tự hủy để nhả sân.</summary>
         public const int HoldMinutes = 15;
-        /// <summary>Mã OTP xác nhận thanh toán hết hạn sau ngần này phút.</summary>
-        public const int OtpMinutes = 2;
-        /// <summary>Nhập sai OTP quá ngần này lần thì phải xin mã mới.</summary>
-        public const int OtpMaxAttempts = 5;
 
         // ----- Hủy & hoàn tiền (khách tự hủy) -----
         /// <summary>Hủy trước giờ chơi ≥ ngần này tiếng: hoàn 100%.</summary>

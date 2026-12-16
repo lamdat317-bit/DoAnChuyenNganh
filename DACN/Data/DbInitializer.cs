@@ -10,26 +10,61 @@ namespace DACN.Data
 {
     public static class DbInitializer
     {
-        /// <summary>
-        /// Khách hàng mẫu dùng tên miền example.com (tên miền dành riêng cho ví dụ, không có hộp thư thật),
-        /// để email vé / nhắc lịch / hủy đơn gửi cho tài khoản mẫu không lọt vào hộp thư Gmail của người lạ khi đã cấu hình SMTP.
-        /// </summary>
-        public const string DemoCustomerEmail = "customer@example.com";
+        // ===== 3 tài khoản demo chính: email ngắn, dễ nhớ khi demo / chấm bài (mật khẩu chung Password@123) =====
+        public const string DemoPassword = "Password@123";
+        /// <summary>Chủ sân (quyền cao nhất; hệ thống không có vai trò Admin riêng).</summary>
+        public const string DemoOwnerEmail = "admin@gmail.com";
+        public const string DemoManagerEmail = "quanly@gmail.com";
+        public const string DemoCustomerEmail = "khach@gmail.com";
 
-        /// <summary>Email cũ (@gmail.com) của các khách hàng mẫu và email mới tương ứng.</summary>
+        /// <summary>Email trước đây của 3 tài khoản chính → email mới. Giữ nguyên Id, mật khẩu, ví, đơn đặt sân.</summary>
+        public static readonly (string Old, string New)[] RenamedMainDemoAccounts =
+        {
+            ("owner@datsan247.vn", DemoOwnerEmail),
+            ("quanly@datsan247.vn", DemoManagerEmail),
+            ("customer@example.com", DemoCustomerEmail),
+        };
+
+        /// <summary>
+        /// Các khách hàng mẫu khác (lịch sử đặt sân, viết đánh giá). Dùng tên miền example.com (dành riêng cho ví dụ,
+        /// không có hộp thư thật).
+        /// </summary>
+        public static readonly string[] OtherDemoCustomerEmails =
+        {
+            "minhanh@example.com", "quanghuy@example.com", "thuha@example.com", "ducthang@example.com",
+        };
+
+        /// <summary>Email @gmail.com đời đầu của các khách hàng mẫu → @example.com (bước trung gian, trước khi đổi sang email mới).</summary>
         public static readonly (string Old, string New)[] RenamedDemoCustomers =
         {
-            ("customer@gmail.com", DemoCustomerEmail),
+            ("customer@gmail.com", "customer@example.com"),
             ("minhanh@gmail.com", "minhanh@example.com"),
             ("quanghuy@gmail.com", "quanghuy@example.com"),
             ("thuha@gmail.com", "thuha@example.com"),
             ("ducthang@gmail.com", "ducthang@example.com"),
         };
 
+        /// <summary>Mọi email tài khoản demo, cũ lẫn mới (để khóa khi chạy thật và để không gửi email ra ngoài).</summary>
+        public static readonly IReadOnlySet<string> AllDemoEmails = new HashSet<string>(
+            new[] { "owner@sanbong.vn", "admin@sanbong.vn", "admin@datsan247.vn" }
+                .Concat(RenamedMainDemoAccounts.SelectMany(r => new[] { r.Old, r.New }))
+                .Concat(RenamedDemoCustomers.SelectMany(r => new[] { r.Old, r.New }))
+                .Concat(OtherDemoCustomerEmails),
+            StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
-        /// Chuyển email tài khoản demo cũ sang email mới, giữ nguyên mật khẩu và dữ liệu:
+        /// Email của tài khoản demo không phải hộp thư của người dùng app: admin@gmail.com, khach@gmail.com... là hộp thư Gmail
+        /// có thể thuộc về người khác. Email gửi cho các địa chỉ này chỉ được lưu trong hệ thống, không gửi qua SMTP.
+        /// </summary>
+        public static bool IsDemoMailbox(string? email) =>
+            !string.IsNullOrWhiteSpace(email) && AllDemoEmails.Contains(email.Trim());
+
+        /// <summary>
+        /// Chuyển email tài khoản demo cũ sang email mới, giữ nguyên mật khẩu và dữ liệu. Các bước chạy nối tiếp nên database
+        /// đời nào cũng về được email mới:
         /// - Đổi thương hiệu: @sanbong.vn → @datsan247.vn.
         /// - Khách hàng mẫu: @gmail.com → @example.com.
+        /// - 3 tài khoản chính → admin@gmail.com / quanly@gmail.com / khach@gmail.com.
         /// </summary>
         public static async Task RenameLegacyDemoAccountsAsync(UserManager<ApplicationUser> userManager)
         {
@@ -37,7 +72,7 @@ namespace DACN.Data
             {
                 await RenameDemoAccountAsync(userManager, $"{prefix}@sanbong.vn", $"{prefix}@datsan247.vn");
             }
-            foreach (var (oldEmail, newEmail) in RenamedDemoCustomers)
+            foreach (var (oldEmail, newEmail) in RenamedDemoCustomers.Concat(RenamedMainDemoAccounts))
             {
                 await RenameDemoAccountAsync(userManager, oldEmail, newEmail);
             }
@@ -197,8 +232,8 @@ namespace DACN.Data
             var owner = new ApplicationUser
             {
                 Id = "demo-owner-id",
-                UserName = "owner@datsan247.vn",
-                Email = "owner@datsan247.vn",
+                UserName = DemoOwnerEmail,
+                Email = DemoOwnerEmail,
                 FullName = "Nguyễn Văn Chủ Sân",
                 PhoneNumber = "0901234567",
                 Role = UserRole.Owner,
@@ -218,8 +253,8 @@ namespace DACN.Data
                 EmailConfirmed = true
             };
 
-            await userManager.CreateAsync(owner, "Password@123");
-            await userManager.CreateAsync(customer, "Password@123");
+            await userManager.CreateAsync(owner, DemoPassword);
+            await userManager.CreateAsync(customer, DemoPassword);
 
             // 2. Tạo SportTypes mẫu
             var football = new SportType { Name = "Bóng đá mini", IconCss = "bi bi-dribbble" };
@@ -318,7 +353,6 @@ namespace DACN.Data
             await EnsureDemoManagerAsync(context, userManager);
         }
 
-        public const string DemoManagerEmail = "quanly@datsan247.vn";
         private const string LegacyAdminEmail = "admin@datsan247.vn";
 
         /// <summary>
@@ -355,7 +389,7 @@ namespace DACN.Data
                     CreatedAt = DateTime.UtcNow,
                     EmailConfirmed = true
                 };
-                var created = await userManager.CreateAsync(manager, "Password@123");
+                var created = await userManager.CreateAsync(manager, DemoPassword);
                 if (!created.Succeeded) return;
             }
 

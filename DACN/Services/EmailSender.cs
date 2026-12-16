@@ -62,7 +62,12 @@ namespace DACN.Services
             _context.EmailMessages.Add(log);
 
             var s = Settings;
-            if (!s.IsConfigured)
+            if (DbInitializer.IsDemoMailbox(to))
+            {
+                // admin@gmail.com, khach@gmail.com... là hộp thư Gmail có thể thuộc về người khác: không gửi email thật tới đó
+                log.Error = "Tài khoản demo — email chỉ được lưu trong hệ thống, không gửi ra ngoài.";
+            }
+            else if (!s.IsConfigured)
             {
                 log.Error = "Chưa cấu hình SMTP — email chỉ được lưu trong hệ thống.";
             }

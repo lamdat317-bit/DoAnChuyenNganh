@@ -60,7 +60,8 @@ namespace DACN.Models.ViewModels
         public int TotalBookings { get; set; }
         public decimal TotalSpent { get; set; }
         public int TotalMatchesJoined { get; set; }
-        public VipTier VipTier { get; set; } = VipTier.Standard;
+        /// <summary>Hạng thành viên hiện tại (theo chi tiêu 12 tháng) và tiến độ lên hạng.</summary>
+        public DACN.Services.MemberStatus Member { get; set; } = DACN.Services.MemberStatus.None;
         public int TotalReviews { get; set; }
         public List<Booking> RecentBookings { get; set; } = new();
     }

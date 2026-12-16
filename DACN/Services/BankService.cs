@@ -143,7 +143,7 @@ namespace DACN.Services
             if (amount < PaymentPolicy.MinDeposit || amount > PaymentPolicy.MaxDeposit)
                 throw new BankException($"Số tiền nạp phải từ {PaymentPolicy.MinDeposit:N0} ₫ đến {PaymentPolicy.MaxDeposit:N0} ₫.");
             var account = await EnsureAccountAsync(userId);
-            return await TransferAsync(null, account.Id, amount, BankTransactionType.Deposit, null, "Nạp tiền vào ví (giả lập)");
+            return await TransferAsync(null, account.Id, amount, BankTransactionType.Deposit, null, "Nạp tiền vào ví");
         }
 
         public async Task<BankTransaction> TransferAsync(int? fromAccountId, int toAccountId, long amount,

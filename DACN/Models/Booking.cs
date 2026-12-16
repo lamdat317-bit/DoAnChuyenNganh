@@ -77,7 +77,7 @@ namespace DACN.Models
         [Column(TypeName = "nvarchar(max)")]
         public string? PaymentProofImage { get; set; }
 
-        [Display(Name = "Mã giao dịch ngân hàng ảo")]
+        [Display(Name = "Mã giao dịch")]
         [StringLength(100)]
         public string? PaymentTransactionRef { get; set; }
 
@@ -90,6 +90,16 @@ namespace DACN.Models
 
         [Display(Name = "Thời gian tạo")]
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        // ===== Ưu đãi hạng thành viên =====
+        /// <summary>Hạng thành viên được giảm giá lúc đặt (null: không được giảm, vd hạng Thường hoặc đơn tại quầy).</summary>
+        [Display(Name = "Hạng thành viên khi đặt")]
+        public VipTier? MemberTier { get; set; }
+
+        /// <summary>Số tiền sân được giảm theo hạng thành viên, đã trừ sẵn trong <see cref="TotalAmount"/>.</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        [Display(Name = "Giảm giá thành viên")]
+        public decimal DiscountAmount { get; set; }
 
         // ===== Hoàn tiền khi hủy đơn đã thanh toán =====
         [Display(Name = "Số tiền hoàn")]

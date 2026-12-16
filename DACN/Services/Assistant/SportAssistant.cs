@@ -408,7 +408,7 @@ namespace DACN.Services.Assistant
             var dateParam = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             return new ChatResponse
             {
-                Reply = head + "\n" + body + $"\n\n💡 Đặt xong bạn có {BookingRules.HoldMinutes} phút để thanh toán bằng ví (xác nhận OTP).",
+                Reply = head + "\n" + body + $"\n\n💡 Đặt xong bạn có {BookingRules.HoldMinutes} phút để thanh toán bằng ví.",
                 ActionUrl = target != null ? $"/Booking/Matrix?courtId={target.CourtId}&date={dateParam}" : $"/Booking/FacilityDetail/{fi.F.Id}",
                 ActionText = target != null ? $"Chọn giờ & đặt sân {DayText(date)}" : "Xem chi tiết sân",
                 QuickSuggestions = new List<string>
@@ -705,7 +705,7 @@ namespace DACN.Services.Assistant
             if (userId == null)
                 return new ChatResponse
                 {
-                    Reply = "💳 Mỗi tài khoản DatSan247 có sẵn **1 ví ngân hàng ảo** (số tài khoản 9704…). Bạn nạp tiền vào ví rồi thanh toán đơn đặt sân bằng mã OTP; tiền hoàn khi hủy cũng về thẳng ví.\n\n🔐 Đăng nhập để xem số dư của bạn.",
+                    Reply = "💳 Mỗi tài khoản DatSan247 có sẵn **1 ví DatSan247** (số tài khoản 9704…). Bạn nạp tiền vào ví rồi bấm thanh toán đơn đặt sân bằng ví; tiền hoàn khi hủy cũng về thẳng ví.\n\n🔐 Đăng nhập để xem số dư của bạn.",
                     ActionUrl = "/Account/Login?ReturnUrl=%2FWallet", ActionText = "Đăng nhập",
                     QuickSuggestions = new List<string> { "Cách thanh toán", "Chính sách hoàn tiền" }
                 };
@@ -721,7 +721,7 @@ namespace DACN.Services.Assistant
                 Reply = $"💳 **Ví DatSan247 của bạn**\n• Số tài khoản: {acc.AccountNo}\n• Số dư: **{Money.Vnd(acc.Balance)}**" +
                         (recent.Count == 0 ? "\n\nChưa có giao dịch nào." : "\n\nGiao dịch gần đây:\n" + string.Join("\n", recent.Select(x =>
                             $"• {x.CreatedAt.ToLocalTime():dd/MM HH:mm} · {Money.TypeBadge(x.Type).Label} · {(x.ToAccountId == acc.Id ? "+" : "−")}{Money.Vnd(x.Amount)}"))) +
-                        (wantsDeposit ? $"\n\n➕ Nạp tiền (giả lập) tại trang Internet Banking, mỗi lần từ {Money.Vnd(PaymentPolicy.MinDeposit)} đến {Money.Vnd(PaymentPolicy.MaxDeposit)}." : ""),
+                        (wantsDeposit ? $"\n\n➕ Nạp tiền tại trang Internet Banking, mỗi lần từ {Money.Vnd(PaymentPolicy.MinDeposit)} đến {Money.Vnd(PaymentPolicy.MaxDeposit)}." : ""),
                 ActionUrl = "/Wallet", ActionText = wantsDeposit ? "Nạp tiền vào ví" : "Mở Internet Banking",
                 QuickSuggestions = new List<string> { "Đơn của tôi", "Cách thanh toán", "Chính sách hoàn tiền" },
                 Context = new ChatContext { LastIntent = nameof(ChatIntent.Wallet) }
@@ -786,16 +786,15 @@ namespace DACN.Services.Assistant
 
         private async Task<ChatResponse> PaymentAsync(string? userId, ParsedText t)
         {
-            var reply = "💳 **Thanh toán bằng ví DatSan247** (ngân hàng ảo):\n" +
-                        "1. Nạp tiền vào ví ở trang **Internet Banking** (giả lập, không trừ tiền thật).\n" +
+            var reply = "💳 **Thanh toán bằng ví DatSan247**:\n" +
+                        "1. Nạp tiền vào ví ở trang **Internet Banking**.\n" +
                         "2. Đặt sân → trang thanh toán hiện số dư và số tiền cần trả.\n" +
-                        $"3. Bấm **Gửi mã OTP** → mã 6 số hiện trên màn hình, hiệu lực **{PaymentPolicy.OtpMinutes} phút** (sai quá {PaymentPolicy.OtpMaxAttempts} lần phải lấy mã mới).\n" +
-                        "4. Nhập mã → tiền chuyển thẳng vào ví chủ sân, đơn chuyển **Đã thanh toán** và có vé QR.\n\n" +
+                        "3. Bấm **Thanh toán** → tiền chuyển thẳng vào ví chủ sân, đơn chuyển **Đã thanh toán** và có vé QR.\n\n" +
                         $"⏳ Phải thanh toán trong {BookingRules.HoldMinutes} phút giữ chỗ. Ví thiếu tiền thì trang sẽ báo cần nạp thêm bao nhiêu.";
             if (t.HasAny("vietqr", "chuyen khoan", "momo", "tien mat"))
                 reply += "\n\nℹ️ Đặt online hiện chỉ thanh toán qua ví. Tiền mặt chỉ áp dụng khi chủ sân đặt hộ tại quầy.";
-            if (t.HasAny("khong nhan duoc otp", "khong thay otp", "otp sai", "otp het han", "loi otp"))
-                reply += "\n\n🛠️ Không thấy / hết hạn OTP: bấm **Gửi lại mã** ngay trên trang thanh toán để lấy mã mới.";
+            if (t.HasAny("otp", "ma xac nhan"))
+                reply += "\n\nℹ️ Thanh toán bằng ví không cần mã OTP: bấm **Thanh toán** là xong. Mã OTP chỉ hỏi khi bạn nạp tiền qua cổng VNPay (do ngân hàng gửi).";
             if (userId != null)
             {
                 var acc = await _bank.EnsureAccountAsync(userId);
@@ -841,7 +840,7 @@ namespace DACN.Services.Assistant
                     "1. **Tìm sân:** mục *Tìm & Đặt sân*, lọc theo môn, tỉnh/thành, giá; xem ảnh, bản đồ, đánh giá.\n" +
                     "2. **Chọn giờ:** ma trận lịch theo ngày (ô trống chọn được; 🔥 là giờ vàng giá cao hơn; ô xám đã có người đặt).\n" +
                     "3. **Thêm dịch vụ** (thuê vợt, bóng, nước…) nếu cần, tổng tiền tự tính.\n" +
-                    $"4. **Thanh toán bằng ví** trong {BookingRules.HoldMinutes} phút giữ chỗ, xác nhận bằng mã OTP.\n" +
+                    $"4. **Thanh toán bằng ví** trong {BookingRules.HoldMinutes} phút giữ chỗ.\n" +
                     "5. **Nhận vé QR**, đưa mã cho chủ sân check-in khi tới sân.\n\n" +
                     "💡 Cứ hỏi mình kiểu *\"cầu lông Tân Bình tối mai còn trống không?\"*, mình tra lịch giúp bạn.",
             ActionUrl = "/Booking/Index", ActionText = "Bắt đầu tìm sân",
@@ -893,8 +892,7 @@ namespace DACN.Services.Assistant
             Reply = "🛡️ **Không bao giờ trùng lịch hay mất tiền oan:**\n" +
                     "• Đặt sân chạy trong transaction có khóa, 2 người bấm cùng lúc thì chỉ 1 người giữ được khung giờ.\n" +
                     $"• Khung giờ được giữ {BookingRules.HoldMinutes} phút cho người đặt, quá hạn tự mở lại.\n" +
-                    "• Thanh toán khóa dòng ví & đơn, mỗi đơn chỉ thanh toán / hoàn tiền **đúng 1 lần**, số dư không thể âm.\n" +
-                    "• Xác nhận thanh toán bằng OTP.",
+                    "• Thanh toán khóa dòng ví & đơn, mỗi đơn chỉ thanh toán / hoàn tiền **đúng 1 lần** (bấm 2 lần cũng chỉ trừ tiền 1 lần), số dư không thể âm.",
             ActionUrl = "/Home/Privacy", ActionText = "Xem chính sách",
             QuickSuggestions = new List<string> { "Cách thanh toán", "Chính sách hủy" }
         };

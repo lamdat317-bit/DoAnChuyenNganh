@@ -1,10 +1,7 @@
 using System.Data;
-using System.Security.Cryptography;
-using System.Text;
 using DACN.Data;
 using DACN.Models.Enums;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace DACN.Services
 {
@@ -13,9 +10,6 @@ namespace DACN.Services
         /// <summary>Thất bại vì ví không đủ tiền (giao diện gợi ý nạp thêm).</summary>
         public bool InsufficientFunds { get; init; }
         public long Shortfall { get; init; }
-        /// <summary>Mã OTP giả lập để hiển thị trên màn hình (chỉ có khi xin mã).</summary>
-        public string? Otp { get; init; }
-        public DateTime? OtpExpiresAtUtc { get; init; }
         /// <summary>Số tiền hoàn vào ví (khi hủy).</summary>
         public long RefundAmount { get; init; }
         public long? TransactionId { get; init; }
@@ -32,11 +26,11 @@ namespace DACN.Services
 
     public interface IPaymentService
     {
-        /// <summary>Sinh OTP 6 số (hết hạn sau <see cref="PaymentPolicy.OtpMinutes"/> phút) để xác nhận thanh toán đơn.</summary>
-        Task<PaymentResult> RequestPaymentOtpAsync(int bookingId, string userId);
-
-        /// <summary>Kiểm tra OTP rồi trừ ví khách, cộng ví chủ sân, chuyển đơn sang ĐÃ THANH TOÁN (1 transaction).</summary>
-        Task<PaymentResult> ConfirmPaymentAsync(int bookingId, string userId, string? otp);
+        /// <summary>
+        /// Trừ ví khách, cộng ví chủ sân, chuyển đơn (cả nhóm nếu đặt nhiều sân) sang ĐÃ THANH TOÁN trong 1 transaction.
+        /// Bấm 2 lần / mở 2 tab cùng lúc vẫn chỉ trừ tiền 1 lần: dòng đơn bị khóa và mỗi đơn chỉ có 1 giao dịch thanh toán.
+        /// </summary>
+        Task<PaymentResult> PayWithWalletAsync(int bookingId, string userId);
 
         /// <summary>Khách / chủ sân / Admin hủy đơn; đơn đã thanh toán bằng ví thì hoàn tiền tự động theo chính sách.</summary>
         Task<PaymentResult> CancelBookingAsync(int bookingId, string userId, string? reason);
@@ -58,17 +52,15 @@ namespace DACN.Services
     {
         private readonly ApplicationDbContext _db;
         private readonly IBankService _bank;
-        private readonly IMemoryCache _cache;
         private readonly INotificationService _notifications;
         private readonly ILogger<PaymentService> _logger;
         private readonly TimeProvider _clock;
 
-        public PaymentService(ApplicationDbContext db, IBankService bank, IMemoryCache cache,
+        public PaymentService(ApplicationDbContext db, IBankService bank,
             INotificationService notifications, ILogger<PaymentService> logger, TimeProvider? clock = null)
         {
             _db = db;
             _bank = bank;
-            _cache = cache;
             _notifications = notifications;
             _logger = logger;
             _clock = clock ?? TimeProvider.System;
@@ -77,17 +69,7 @@ namespace DACN.Services
         private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
         private DateTime LocalNow => _clock.GetLocalNow().DateTime;
 
-        // ===================== OTP giả lập =====================
-
-        private sealed class OtpEntry
-        {
-            public required byte[] Hash { get; init; }
-            public required DateTime ExpiresAtUtc { get; init; }
-            public int Attempts { get; set; }
-        }
-
-        private static string OtpKey(int bookingId, string userId) => $"pay-otp:{bookingId}:{userId}";
-        private static byte[] HashOtp(string otp) => SHA256.HashData(Encoding.UTF8.GetBytes(otp));
+        // ===================== Thanh toán =====================
 
         /// <summary>
         /// Các đơn được thanh toán chung với đơn <paramref name="lead"/>: đơn lẻ → chính nó;
@@ -104,61 +86,6 @@ namespace DACN.Services
             var payable = members.Where(m => PayBlockReason(m, userId) == null).ToList();
             return payable.Count > 0 ? payable : new List<Models.Booking> { lead };
         }
-
-        public async Task<PaymentResult> RequestPaymentOtpAsync(int bookingId, string userId)
-        {
-            var b = await _db.Bookings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == bookingId);
-            var problem = PayBlockReason(b, userId);
-            if (problem != null) return PaymentResult.Fail(problem);
-
-            // Đơn đặt nhiều sân: 1 mã OTP thanh toán cho cả nhóm
-            var group = await GetPayableGroupAsync(b!, userId);
-
-            // Báo thiếu tiền ngay từ bước xin mã cho khách đỡ mất công
-            var account = await _bank.EnsureAccountAsync(userId);
-            var amount = group.Sum(x => Money.ToVnd(x.TotalAmount));
-            if (account.Balance < amount)
-                return InsufficientResult(account.Balance, amount);
-
-            var otp = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-            var expires = UtcNow.AddMinutes(PaymentPolicy.OtpMinutes);
-            _cache.Set(OtpKey(bookingId, userId), new OtpEntry { Hash = HashOtp(otp), ExpiresAtUtc = expires },
-                absoluteExpiration: new DateTimeOffset(expires, TimeSpan.Zero));
-
-            // OTP giả lập: in ra console (thay cho SMS) và trả về để hiện trên màn hình
-            _logger.LogWarning("[OTP GIẢ LẬP] Đơn #BK-{BookingId}: mã {Otp}, hết hạn {Expires:HH:mm:ss} UTC", bookingId, otp, expires);
-            return new PaymentResult(true, $"Mã OTP đã được gửi. Mã có hiệu lực {PaymentPolicy.OtpMinutes} phút.")
-            {
-                Otp = otp,
-                OtpExpiresAtUtc = expires
-            };
-        }
-
-        /// <summary>Kiểm tra OTP; đúng thì xóa luôn (mỗi mã dùng 1 lần).</summary>
-        private string? VerifyOtp(int bookingId, string userId, string? otp)
-        {
-            var key = OtpKey(bookingId, userId);
-            if (!_cache.TryGetValue(key, out OtpEntry? entry) || entry == null || entry.ExpiresAtUtc <= UtcNow)
-            {
-                _cache.Remove(key);
-                return "Mã OTP đã hết hạn hoặc chưa được gửi. Vui lòng bấm \"Gửi mã OTP\" để lấy mã mới.";
-            }
-            var input = (otp ?? "").Trim();
-            if (input.Length != 6 || !input.All(char.IsDigit) || !CryptographicOperations.FixedTimeEquals(entry.Hash, HashOtp(input)))
-            {
-                entry.Attempts++;
-                if (entry.Attempts >= PaymentPolicy.OtpMaxAttempts)
-                {
-                    _cache.Remove(key);
-                    return $"Nhập sai OTP quá {PaymentPolicy.OtpMaxAttempts} lần. Vui lòng lấy mã mới.";
-                }
-                return $"Mã OTP không đúng (còn {PaymentPolicy.OtpMaxAttempts - entry.Attempts} lần thử).";
-            }
-            _cache.Remove(key);
-            return null;
-        }
-
-        // ===================== Thanh toán =====================
 
         /// <summary>Lý do không thanh toán được (null = được).</summary>
         private string? PayBlockReason(Models.Booking? b, string userId)
@@ -183,11 +110,8 @@ namespace DACN.Services
                 Shortfall = amount - balance
             };
 
-        public async Task<PaymentResult> ConfirmPaymentAsync(int bookingId, string userId, string? otp)
+        public async Task<PaymentResult> PayWithWalletAsync(int bookingId, string userId)
         {
-            var otpError = VerifyOtp(bookingId, userId, otp);
-            if (otpError != null) return PaymentResult.Fail(otpError);
-
             // Tạo ví trước (ngoài transaction) nếu chưa có
             var customerAccount = await _bank.EnsureAccountAsync(userId);
 

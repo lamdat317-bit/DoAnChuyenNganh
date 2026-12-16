@@ -16,7 +16,16 @@
 - Tìm sân theo môn, tỉnh/thành, khoảng giá; xem dạng danh sách hoặc bản đồ
 - Xem ma trận giờ trống theo ngày, đặt sân kèm dịch vụ có số lượng (nước, áo pitch…); chỉ nhận đúng các ô giờ trên lịch và ô chưa bắt đầu; đơn được giữ chỗ 15 phút chờ thanh toán, tới giờ chơi thì không thanh toán online được nữa (trả tại quầy)
 - *Sân ghép* (vd sân 7 người ghép từ 2 sân 5 người): một sân có đơn hoặc bảo trì thì sân dùng chung mặt sân tự khóa cùng giờ
-- Thanh toán bằng **ví ngân hàng ảo** có xác nhận OTP; vé điện tử có mã QR để check-in tại sân
+- Thanh toán bằng **ví ngân hàng ảo** (bấm 1 lần, trừ tiền đúng 1 lần dù bấm trùng); **nạp tiền vào ví qua cổng VNPay** (môi trường sandbox: thẻ test, không mất tiền thật); vé điện tử có mã QR để check-in tại sân
+- **Hạng thành viên** theo tổng tiền đã trả cho các đơn đặt online trong **12 tháng gần nhất** (trừ phần được hoàn; đơn tại quầy không tính). Giảm giá tự trừ vào **tiền sân** khi đặt (không giảm tiền dịch vụ), hiện trước ở trang đặt sân, trên trang thanh toán, vé và danh sách đơn của chủ sân:
+
+  | Hạng | Chi tiêu 12 tháng | Ưu đãi |
+  |---|---|---|
+  | Thường | dưới 2.000.000đ | không giảm |
+  | Bạc | từ 2.000.000đ | giảm 5% tiền sân |
+  | Vàng | từ 5.000.000đ | giảm 10% tiền sân |
+
+  Tính theo 12 tháng trượt (không reset ngày 1/1) nên lâu không chơi thì hạng tự hạ. Trang *Hồ sơ* hiện hạng hiện tại và số tiền còn thiếu để lên hạng; thanh toán xong mà đủ mốc thì được báo lên hạng. Muốn đổi mốc hoặc % giảm, sửa `DACN/Services/Membership.cs` (`MembershipPolicy`). Đơn đặt trước khi có chức năng này giữ nguyên giá cũ.
 - Tự hủy đơn và được hoàn tiền tự động vào ví: hủy trước giờ chơi ≥ 12 tiếng hoàn 100%, từ 6 đến dưới 12 tiếng hoàn 50%, dưới 6 tiếng không hoàn. Đổi ý trong 10 phút sau khi thanh toán (và trận chưa bắt đầu) thì luôn hoàn 100%. Đã soát vé thì không tự hủy được
 - Đánh giá sân sau khi chơi, lưu sân yêu thích, xem lại sân đã xem gần đây
 - Ghép đội: đăng kèo tìm đồng đội hoặc tìm đối (đội gặp đội), xin vào kèo, đội trưởng duyệt hoặc cho rời đội. Số điện thoại đội trưởng chỉ hiện với người đã được nhận; hệ thống chặn một người có hai trận trùng giờ; kèo bị xóa hoặc đơn sân bị hủy thì mọi người trong kèo được báo
@@ -64,18 +73,17 @@ Chỉ có ở môi trường Development. Mật khẩu chung: **`Password@123`**
 
 | Vai trò | Email |
 |---|---|
-| Chủ sân | `owner@datsan247.vn` |
-| Quản lý sân | `quanly@datsan247.vn` (được giao sẵn 2 cụm sân đầu tiên; Chủ sân giao thêm ở trang *Quản lý sân*) |
-| Khách hàng | `customer@example.com` |
+| Chủ sân (quyền cao nhất) | `admin@gmail.com` |
+| Quản lý sân | `quanly@gmail.com` (được giao sẵn 2 cụm sân đầu tiên; Chủ sân giao thêm ở trang *Quản lý sân*) |
+| Khách hàng | `khach@gmail.com` |
 
-Database cũ (có `admin@datsan247.vn`) được tự chuyển khi chạy: tài khoản admin cũ thành Quản lý sân mẫu `quanly@datsan247.vn`, chủ sân cũ thành Chủ sân mới.
+Database cũ được tự chuyển sang email mới khi chạy, giữ nguyên mật khẩu, ví, đơn đặt sân: `owner@datsan247.vn` → `admin@gmail.com`, `quanly@datsan247.vn` → `quanly@gmail.com`, `customer@example.com` → `khach@gmail.com` (database đời đầu có `admin@datsan247.vn` thì tài khoản đó thành Quản lý sân mẫu).
 
-Khách hàng mẫu dùng tên miền `example.com` (không có hộp thư thật) để khi đã cấu hình SMTP, email vé / nhắc lịch / hủy đơn không gửi nhầm vào hộp thư Gmail của người khác. Database cũ có khách mẫu `...@gmail.com` (`customer@gmail.com`, `minhanh@gmail.com`...) được tự đổi sang `...@example.com` khi chạy, giữ nguyên mật khẩu và dữ liệu.
+**Email của tài khoản demo không được gửi đi:** `admin@gmail.com`, `khach@gmail.com`... là hộp thư Gmail có thể thuộc về người khác, nên khi đã cấu hình SMTP, email vé / nhắc lịch / hủy đơn gửi cho các tài khoản này chỉ được lưu trong hệ thống. Muốn thử nhận email thật, hãy đăng ký một tài khoản bằng email của bạn. Các khách hàng mẫu khác dùng tên miền `example.com` (không có hộp thư thật).
 
 ## Các phần giả lập
 
-- **Ví ngân hàng ảo:** mỗi tài khoản có một số tài khoản 12 số. Nạp tiền là giả lập (10.000đ đến 50.000.000đ mỗi lần), không kết nối ngân hàng thật.
-- **OTP thanh toán:** mã OTP hiện ngay trên màn hình thanh toán và in ra cửa sổ console thay cho SMS. Mã có hiệu lực 2 phút, sai 5 lần phải lấy mã mới.
+- **Ví ngân hàng ảo:** mỗi tài khoản có một số tài khoản 12 số. Nạp tiền (10.000đ đến 50.000.000đ mỗi lần) qua **cổng VNPay sandbox** khi đã cấu hình (xem *Cấu hình tùy chọn*); chưa cấu hình thì nạp giả lập, không kết nối ngân hàng.
 - **Email:** thông báo qua email xếp vào hàng đợi và gửi ở nền, nên máy chủ mail chậm hoặc hỏng không làm treo trang. Mọi email (kể cả gửi lỗi) đều được ghi vào bảng `EmailMessages` trong database; không có trang xem trên web. Khi chưa cấu hình SMTP thì email chỉ được ghi lại, và ở Development link đặt lại mật khẩu hiện thẳng trên màn hình.
 
 ## Cấu hình tùy chọn
@@ -86,12 +94,32 @@ Khách hàng mẫu dùng tên miền `example.com` (không có hộp thư thật
   dotnet user-secrets set "Gemini:ApiKey" "key-cua-ban" --project DACN
   ```
   Khởi động lại app, cửa sổ console sẽ ghi *"Trợ lý chat: dùng Gemini"*. Model đặt ở mục `Gemini:Model` trong `appsettings.json` (mặc định `gemini-3.5-flash-lite`). Gemini chỉ hiểu câu hỏi và viết câu trả lời; số liệu (sân, giờ trống, giá, chính sách) vẫn lấy từ trợ lý offline nên không bị bịa. Câu hỏi về đơn, ví, thanh toán, tài khoản của chính người dùng luôn trả lời bằng trợ lý offline, không gửi sang Google (gói miễn phí của Google được dùng nội dung để cải thiện sản phẩm). Chưa có key, Gemini lỗi, quá 20 giây hoặc hết lượt miễn phí thì tự trả lời bằng trợ lý offline như cũ. Trên máy chủ thật dùng biến môi trường `Gemini__ApiKey`.
+- **Nạp ví qua cổng VNPay (sandbox, miễn phí):** môi trường thử nghiệm của VNPay chạy y như thật (trang thanh toán, nhập thẻ, OTP) nhưng dùng thẻ test, không mất tiền thật.
+  1. Đăng ký merchant môi trường test của VNPay tại <https://pay.vnpaytest.vn/dev-registration>, chỉ cần email. Ô *Địa chỉ Website* phải là tên miền chưa ai đăng ký (`github.com`, `localhost` đều bị báo trùng): điền một tên miền tự đặt như `https://datsan247-ten-ban.vn`, môi trường test không kiểm tra tên miền có thật. Ô *IPN URL* điền `https://localhost:7279/api/vnpay/ipn`: VNPay không gọi IPN tới localhost được nhưng tiền vẫn được cộng ở trang trả về. VNPay gửi về email **mã website** (`vnp_TmnCode`), **chuỗi bí mật** (`vnp_HashSecret`), **URL thanh toán** (`vnp_Url`, mặc định trong `appsettings.json` là `https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html`; email ghi khác thì sửa ô `VnPay:PaymentUrl`) và thẻ test.
+  2. Lưu 2 giá trị này vào *user-secrets* (không lên GitHub). Trong Visual Studio: chuột phải project `DACN` → *Manage User Secrets* → thêm `"VnPay": { "TmnCode": "ma-website", "HashSecret": "chuoi-bi-mat" }` (cạnh mục `Gemini` nếu đã có). Hoặc chạy lệnh tại thư mục gốc:
+     ```
+     dotnet user-secrets set "VnPay:TmnCode" "ma-website" --project DACN
+     dotnet user-secrets set "VnPay:HashSecret" "chuoi-bi-mat" --project DACN
+     ```
+  3. Khởi động lại app, cửa sổ console ghi *"Nạp ví qua VNPay: đã cấu hình"*. Trang *Internet Banking* đổi sang nút **Thanh toán qua VNPay**.
+  4. Bấm *Thanh toán qua VNPay* → *Thẻ nội địa và tài khoản ngân hàng* → *NCB*, nhập thẻ test VNPay cấp (kèm trong email):
+
+     | Ngân hàng | Số thẻ | Tên chủ thẻ | Ngày phát hành | Mật khẩu OTP |
+     |---|---|---|---|---|
+     | NCB | `9704198526191432198` | `NGUYEN VAN A` | `07/15` | `123456` |
+
+     Tài liệu tích hợp của VNPay: <https://sandbox.vnpaytest.vn/apis/docs/gioi-thieu/>.
+
+  Cách hoạt động: app tạo link thanh toán có chữ ký HMAC-SHA512 → khách thanh toán trên trang VNPay → VNPay chuyển khách về `/Wallet/VnPayReturn` và gọi IPN `/api/vnpay/ipn` → app kiểm tra chữ ký, mã website, số tiền rồi mới cộng tiền vào ví. Mỗi lần nạp lưu ở bảng `VnPayTopUps` với mã tham chiếu duy nhất, nên dù VNPay gọi về nhiều lần (hoặc trang trả về và IPN tới cùng lúc) thì tiền cũng chỉ được cộng 1 lần. Nạp từ trang thanh toán đơn (thiếu số dư) thì nạp xong tự quay lại trang thanh toán.
+  - IPN: khai báo URL `https://<ten-mien>/api/vnpay/ipn` trong trang quản trị merchant sandbox. Chạy trên `localhost` thì VNPay không gọi IPN tới được; tiền vẫn được cộng ở trang trả về.
+  - Đã cấu hình VNPay thì chỉ nạp được qua VNPay (không còn nạp giả lập). Muốn quay về nạp giả lập, xóa `VnPay:TmnCode` / `VnPay:HashSecret` khỏi user-secrets.
+  - Trên máy chủ dùng biến môi trường `VnPay__TmnCode`, `VnPay__HashSecret`. Khi ký hợp đồng chạy thật với VNPay thì đổi `VnPay:PaymentUrl` (trong `appsettings.json`) sang địa chỉ cổng thật.
 - **Chạy thật (Production):** không tạo tài khoản mẫu. Cần khai báo tài khoản Chủ sân đầu tiên bằng `Seed:OwnerEmail` và `Seed:OwnerPassword` (trong `appsettings.Production.json` hoặc biến môi trường `Seed__OwnerEmail`, `Seed__OwnerPassword`; tên cũ `Seed:AdminEmail` / `Seed:AdminPassword` vẫn dùng được).
 - Ngày giờ đặt sân tính theo đồng hồ của máy chủ, nên máy chủ cần đặt múi giờ Việt Nam (UTC+7).
 
 ## Kiểm thử
 
-- Unit test các quy tắc nghiệp vụ (tính tiền theo khung giờ, giờ mở cửa qua đêm, chính sách hoàn tiền, vòng đời đơn, soát vé, khách không đến, quyền hủy / mở lại đơn, sân ghép, quy tắc kèo ghép đội) và trợ lý Gemini (dùng Gemini giả, không gọi Google thật):
+- Unit test các quy tắc nghiệp vụ (tính tiền theo khung giờ, giờ mở cửa qua đêm, chính sách hoàn tiền, vòng đời đơn, soát vé, khách không đến, quyền hủy / mở lại đơn, sân ghép, quy tắc kèo ghép đội, hạng thành viên và tiền giảm giá), trợ lý Gemini (dùng Gemini giả, không gọi Google thật) và ký / kiểm tra chữ ký VNPay (chống sửa số tiền, sai chữ ký, mã trả lời IPN):
   ```
   dotnet test
   ```

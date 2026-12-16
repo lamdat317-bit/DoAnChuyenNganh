@@ -164,12 +164,21 @@ namespace DACN.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Logout()
+        public async Task<IActionResult> Logout([FromServices] Microsoft.Extensions.Caching.Memory.IMemoryCache cache)
         {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!string.IsNullOrEmpty(userId))
+                await DACN.Services.UserPresence.MarkSignedOutAsync(_unitOfWork.Context, cache, userId); // không còn "đang hoạt động"
             await _signInManager.SignOutAsync();
             TempData["SuccessMessage"] = "Đã đăng xuất khỏi hệ thống an toàn.";
             return RedirectToAction("Index", "Home");
         }
+
+        /// <summary>Tín hiệu "đang mở web" mỗi phút từ trang đang xem; LastSeenMiddleware ghi lại thời điểm.</summary>
+        [Authorize]
+        [HttpGet]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public IActionResult Ping() => NoContent();
 
 
         // ===== Quên mật khẩu: gửi link đặt lại qua email (token của ASP.NET Identity, hiệu lực 2 giờ) =====
@@ -298,7 +307,8 @@ namespace DACN.Controllers
                 TotalMatchesJoined = matchesJoined,
                 TotalReviews = reviewsCount,
                 RecentBookings = bookings.Take(5).ToList(),
-                VipTier = totalSpent > 2000000 ? VipTier.Gold : (totalSpent > 500000 ? VipTier.Silver : VipTier.Standard)
+                // Hạng thành viên tính theo chi tiêu 12 tháng gần nhất (cùng cách tính với lúc đặt sân để giảm giá)
+                Member = DACN.Services.MembershipPolicy.StatusFrom(bookings, DateTime.UtcNow)
             };
 
             return View(vm);

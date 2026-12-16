@@ -135,8 +135,8 @@ namespace DACN.Data
 
         public static async Task<int> SeedAsync(ApplicationDbContext context, UserManager<ApplicationUser> userManager)
         {
-            var owner = await userManager.FindByEmailAsync("owner@datsan247.vn");
-            if (owner == null) return 0;
+            var owner = await userManager.FindByEmailAsync(DbInitializer.DemoOwnerEmail);
+            if (owner == null || owner.Role != UserRole.Owner) return 0;
 
             var sports = await context.SportTypes.ToListAsync();
             if (sports.Count == 0) return 0;
@@ -147,7 +147,7 @@ namespace DACN.Data
             if (todo.Count == 0) return 0;
 
             // Khách hàng mẫu để viết đánh giá (nếu có)
-            var reviewerEmails = DbInitializer.RenamedDemoCustomers.Select(r => r.New).ToArray();
+            var reviewerEmails = DbInitializer.OtherDemoCustomerEmails.Append(DbInitializer.DemoCustomerEmail).ToArray();
             var reviewers = await context.Users.Where(u => u.Email != null && reviewerEmails.Contains(u.Email)).ToListAsync();
 
             var today = DateOnly.FromDateTime(DateTime.Today);

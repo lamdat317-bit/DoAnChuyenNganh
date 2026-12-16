@@ -219,6 +219,11 @@ namespace DACN.Services
 
             var groupCode = items.Count > 1 ? BookingRules.NewGroupCode() : null;
 
+            // Ưu đãi hạng thành viên: khách tự đặt online được giảm % tiền sân theo chi tiêu 12 tháng gần nhất.
+            // Đơn tại quầy không áp dụng (chủ sân tự nhập giá).
+            var member = isCounterBooking ? MemberStatus.None
+                : await Membership.GetStatusAsync(_unitOfWork.Context, first.CustomerId, DateTime.UtcNow);
+
             // 4. BẮT ĐẦU TRANSACTION VỚI ISOLATION LEVEL SERIALIZABLE (CHỐNG TRÙNG LỊCH)
             // Transaction chưa Commit sẽ tự Rollback khi bị Dispose (kể cả khi SQL Server đã hủy giao dịch do deadlock).
             await using var transaction = await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
@@ -279,6 +284,7 @@ namespace DACN.Services
                     decimal courtAmount = totalAmountOverride.HasValue && totalAmountOverride.Value > 0
                         ? totalAmountOverride.Value
                         : BookingRules.CalculatePrice(c.TimeSlots, dto.StartTime, dto.EndTime);
+                    decimal discount = MembershipPolicy.DiscountFor(member.Tier, courtAmount);
 
                     bool isFirst = created.Count == 0;
                     var booking = new Booking
@@ -291,7 +297,9 @@ namespace DACN.Services
                         BookingDate = dto.BookingDate,
                         StartTime = dto.StartTime,
                         EndTime = dto.EndTime,
-                        TotalAmount = courtAmount + (isFirst ? servicesTotal : 0),
+                        TotalAmount = courtAmount - discount + (isFirst ? servicesTotal : 0),
+                        MemberTier = discount > 0 ? member.Tier : null,
+                        DiscountAmount = discount,
                         Status = isCounterBooking ? BookingStatus.Confirmed : BookingStatus.Pending,
                         PaymentStatus = isPaid ? PaymentStatus.Paid : PaymentStatus.Unpaid,
                         PaymentMethod = isPaid ? "Tiền mặt tại quầy" : null,

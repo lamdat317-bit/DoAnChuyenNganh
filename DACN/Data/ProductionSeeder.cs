@@ -16,11 +16,9 @@ namespace DACN.Data
     /// </summary>
     public static class ProductionSeeder
     {
-        private const string DemoPassword = "Password@123";
-        // Tài khoản mẫu cần khóa nếu database dev bị chép lên máy chủ thật (gồm cả email khách mẫu cũ @gmail.com và mới @example.com)
-        private static readonly string[] DemoEmails = new[] { "admin@datsan247.vn", "owner@datsan247.vn", DbInitializer.DemoManagerEmail }
-            .Concat(DbInitializer.RenamedDemoCustomers.SelectMany(r => new[] { r.Old, r.New }))
-            .ToArray();
+        private const string DemoPassword = DbInitializer.DemoPassword;
+        // Tài khoản mẫu cần khóa nếu database dev bị chép lên máy chủ thật (gồm cả email cũ lẫn mới của tài khoản mẫu)
+        private static readonly IEnumerable<string> DemoEmails = DbInitializer.AllDemoEmails;
 
         public static async Task SeedAsync(ApplicationDbContext context, UserManager<ApplicationUser> userManager,
             IConfiguration config, ILogger logger)

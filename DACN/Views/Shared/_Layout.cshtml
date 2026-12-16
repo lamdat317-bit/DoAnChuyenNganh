@@ -362,6 +362,16 @@
             }, 30000);
         </script>
     }
+    @if (isAuth)
+    {
+        <script>
+            // Báo "đang mở web" mỗi phút khi tab đang được xem: trang Người dùng hiện tài khoản này là Đang hoạt động
+            setInterval(function () {
+                if (document.hidden) return;
+                fetch('@Url.Action("Ping", "Account", new { area = "" })', { credentials: 'same-origin', cache: 'no-store' }).catch(function () { });
+            }, 60000);
+        </script>
+    }
     <script>
         setTimeout(function () {
             document.querySelectorAll('.toast').forEach(function (t) {

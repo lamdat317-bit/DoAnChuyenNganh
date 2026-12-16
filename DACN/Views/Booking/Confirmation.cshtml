@@ -100,6 +100,10 @@
                 <div>
                     <div class="small text-muted">Tổng tiền</div>
                     <div class="price fs-3">@Model.TotalAmount.ToString("N0")đ</div>
+                    @if (Model.DiscountAmount > 0 && Model.MemberTier is DACN.Models.Enums.VipTier tier)
+                    {
+                        <div class="small text-success"><i class="bi bi-gem me-1"></i>Đã giảm @Model.DiscountAmount.ToString("N0")đ · ưu đãi hạng @DACN.Services.MembershipPolicy.Label(tier)</div>
+                    }
                 </div>
                 <div class="d-flex flex-wrap gap-2">
                     <span class="badge-soft @badgeTone"><i class="bi @badgeIcon"></i> @badgeText</span>

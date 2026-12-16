@@ -2,7 +2,7 @@
 @using DACN.Models.Enums
 @model DACN.Areas.Admin.Controllers.AdminBankViewModel
 @{
-    ViewData["Title"] = "Sổ cái ngân hàng ảo";
+    ViewData["Title"] = "Sổ cái giao dịch ví";
     // Tổng tiền đang nằm trong hệ thống phải đúng bằng tổng đã nạp (tiền chỉ chuyển qua lại giữa các ví)
     var totalHeld = Model.System.Balance + Model.TotalUserBalance + Model.TotalOwnerBalance;
     bool balanced = totalHeld == Model.TotalDeposits;
@@ -11,7 +11,7 @@
 <div class="page-header">
     <div class="container">
         <span class="eyebrow">Chủ sân · Hệ thống</span>
-        <h1>Sổ cái ngân hàng ảo</h1>
+        <h1>Sổ cái giao dịch ví</h1>
         <p class="sub">Số dư tài khoản hệ thống, các ví và toàn bộ giao dịch nạp tiền / thanh toán / hoàn tiền.</p>
         <partial name="_ManageNav" />
     </div>

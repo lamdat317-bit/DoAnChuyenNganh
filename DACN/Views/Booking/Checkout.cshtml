@@ -14,17 +14,11 @@
     if (!group.Any(g => g.Id == Model.Id)) group.Insert(0, Model);
     var isGroup = group.Count > 1;
     var amount = group.Sum(g => Money.ToVnd(g.TotalAmount));
+    // Ưu đãi hạng thành viên đã trừ sẵn vào tiền từng đơn
+    var memberDiscount = group.Sum(g => g.DiscountAmount);
+    var memberTier = group.Select(g => g.MemberTier).FirstOrDefault(t => t != null);
     var enough = wallet.Balance >= amount;
     var shortfall = Math.Max(0, amount - wallet.Balance);
-    var otp = TempData["PaymentOtp"] as string;
-    // TempData tự đổi chuỗi ngày giờ thành DateTime khi đọc lại → chấp nhận cả 2 kiểu
-    DateTime? otpExpires = TempData["PaymentOtpExpires"] switch
-    {
-        DateTime d => d.ToUniversalTime(),
-        string s when DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.RoundtripKind, out var oe) => oe.ToUniversalTime(),
-        _ => null
-    };
-    var otpSeconds = otpExpires.HasValue ? Math.Max(0, (int)(otpExpires.Value - DateTime.UtcNow).TotalSeconds) : 0;
 }
 
 <div class="page-header">
@@ -39,7 +33,7 @@
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div>
                 <h1>@(isGroup ? $"Thanh toán {group.Count} sân · nhóm {Model.GroupCode}" : $"Thanh toán đơn #BK-{Model.Id}")</h1>
-                <p class="sub">Thanh toán bằng ví DatSan247, xác nhận bằng mã OTP@(isGroup ? " (1 mã cho cả nhóm)" : ""). Tiền chuyển thẳng cho chủ sân.</p>
+                <p class="sub">Thanh toán bằng ví DatSan247@(isGroup ? " (1 lần cho cả nhóm)" : ""). Tiền chuyển thẳng cho chủ sân.</p>
             </div>
             <div class="countdown-badge fs-6" title="Thời gian giữ chỗ còn lại">
                 <i class="bi bi-stopwatch"></i> Còn <span id="countdownTimer">@initialTimerDisplay</span>
@@ -82,46 +76,13 @@
                             <a asp-controller="Wallet" asp-action="Index" asp-route-returnUrl="@Url.Action("Checkout", new { bookingId = Model.Id })" class="btn btn-sm btn-danger"><i class="bi bi-plus-circle me-1"></i>Nạp tiền</a>
                         </div>
                     }
-                </div>
-            </div>
 
-            <div class="panel">
-                <div class="panel-header">
-                    <h5 class="panel-title"><i class="bi bi-shield-lock"></i> Xác nhận bằng mã OTP</h5>
-                    <span class="badge-soft neutral">OTP giả lập · @PaymentPolicy.OtpMinutes phút</span>
-                </div>
-                <div class="panel-body">
-                    @if (otp == null)
-                    {
-                        <p class="small text-muted">Bấm gửi mã, hệ thống sinh mã OTP 6 số (giả lập SMS: hiện ngay trên màn hình và in ra console server). Mã hết hạn sau @PaymentPolicy.OtpMinutes phút.</p>
-                        <form asp-action="RequestPaymentOtp" method="post" data-once>
-                            <input type="hidden" name="bookingId" value="@Model.Id" />
-                            <button type="submit" class="btn btn-primary btn-lg w-100" @(enough ? "" : "disabled")>
-                                <i class="bi bi-send me-1"></i> Gửi mã OTP
-                            </button>
-                        </form>
-                    }
-                    else
-                    {
-                        <div class="rounded-3 p-3 mb-3 text-center" style="background: var(--warning-50); border: 1px dashed #f59e0b;">
-                            <div class="small text-muted"><i class="bi bi-phone me-1"></i>Tin nhắn OTP (giả lập)</div>
-                            <div class="font-monospace fw-bold" style="font-size: 2rem; letter-spacing: .4em;">@otp</div>
-                            <div class="small">Hết hạn sau <strong id="otpTimer">--:--</strong></div>
-                        </div>
-                        <form asp-action="ConfirmPayment" method="post" data-once>
-                            <input type="hidden" name="bookingId" value="@Model.Id" />
-                            <label class="form-label" for="otpInput">Nhập mã OTP</label>
-                            <input type="text" id="otpInput" name="otp" class="form-control form-control-lg text-center font-monospace mb-3"
-                                   inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus placeholder="••••••" />
-                            <button type="submit" class="btn btn-primary btn-lg w-100" id="btnConfirmPay">
-                                <i class="bi bi-check2-circle me-1"></i> Xác nhận thanh toán @Money.Vnd(amount)
-                            </button>
-                        </form>
-                        <form asp-action="RequestPaymentOtp" method="post" class="text-center mt-2">
-                            <input type="hidden" name="bookingId" value="@Model.Id" />
-                            <button type="submit" class="btn btn-link btn-sm">Gửi lại mã</button>
-                        </form>
-                    }
+                    <form asp-action="ConfirmPayment" method="post" class="mt-4" data-once>
+                        <input type="hidden" name="bookingId" value="@Model.Id" />
+                        <button type="submit" class="btn btn-primary btn-lg w-100" @(enough ? "" : "disabled")>
+                            <i class="bi bi-check2-circle me-1"></i> Thanh toán @Money.Vnd(amount)
+                        </button>
+                    </form>
                 </div>
             </div>
             }
@@ -168,6 +129,10 @@
                             <div class="summary-row"><span class="k">@(sd.FacilityService?.Name ?? "Dịch vụ") ×@sd.Quantity</span><span class="v">@sd.SubTotal.ToString("N0")đ</span></div>
                         }
                     }
+                    @if (memberDiscount > 0 && memberTier is DACN.Models.Enums.VipTier tier)
+                    {
+                        <div class="summary-row"><span class="k"><span class="vip-badge @MembershipPolicy.CssClass(tier)"><i class="bi bi-gem"></i> Hạng @MembershipPolicy.Label(tier)</span> đã giảm tiền sân</span><span class="v text-success">−@memberDiscount.ToString("N0")đ</span></div>
+                    }
                     <div class="d-flex justify-content-between align-items-center p-3 rounded-3 mt-3" style="background: var(--brand-50); border: 1px solid var(--brand-100);">
                         <span class="fw-semibold text-ink">Tổng thanh toán</span>
                         <span class="price fs-4">@amount.ToString("N0")đ</span>
@@ -197,24 +162,6 @@
             timerDisplay.textContent = String(Math.floor(timeLeft / 60)).padStart(2, '0') + ':' + String(timeLeft % 60).padStart(2, '0');
             timeLeft--;
         }, 1000);
-
-        // Đếm ngược hạn OTP
-        let otpLeft = @otpSeconds;
-        const otpTimer = document.getElementById('otpTimer');
-        if (otpTimer) {
-            const tick = function () {
-                if (otpLeft <= 0) {
-                    otpTimer.textContent = 'đã hết hạn, bấm "Gửi lại mã"';
-                    const btn = document.getElementById('btnConfirmPay');
-                    if (btn) btn.disabled = true;
-                    return;
-                }
-                otpTimer.textContent = String(Math.floor(otpLeft / 60)).padStart(2, '0') + ':' + String(otpLeft % 60).padStart(2, '0');
-                otpLeft--;
-                setTimeout(tick, 1000);
-            };
-            tick();
-        }
 
         // Chống bấm 2 lần ở phía giao diện (server vẫn khóa dòng + idempotent)
         document.querySelectorAll('form[data-once]').forEach(function (form) {

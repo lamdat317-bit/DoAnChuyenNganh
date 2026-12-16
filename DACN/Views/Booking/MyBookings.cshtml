@@ -107,6 +107,10 @@
                                 <span><i class="bi bi-calendar3 text-success me-1"></i><strong class="text-ink">@booking.BookingDate.ToString("ddd, dd/MM/yyyy", vi)</strong></span>
                                 <span><i class="bi bi-clock text-success me-1"></i><strong class="text-ink">@DACN.Services.BookingRules.Hm(booking.StartTime) – @DACN.Services.BookingRules.Hm(booking.EndTime)</strong></span>
                                 <span class="fw-bold text-accent">@booking.TotalAmount.ToString("N0")đ</span>
+                                @if (booking.DiscountAmount > 0 && booking.MemberTier is DACN.Models.Enums.VipTier memberTier)
+                                {
+                                    <span class="small text-success"><i class="bi bi-gem me-1"></i>đã giảm @booking.DiscountAmount.ToString("N0")đ (hạng @DACN.Services.MembershipPolicy.Label(memberTier))</span>
+                                }
                             </div>
                             @if (booking.ServiceDetails != null && booking.ServiceDetails.Any())
                             {

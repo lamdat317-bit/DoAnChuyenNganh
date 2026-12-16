@@ -1,26 +1,40 @@
+using System.Net;
 using System.Security.Claims;
 using DACN.Services;
+using DACN.Services.VnPay;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DACN.Controllers
 {
     /// <summary>
-    /// "Internet Banking" của người dùng: xem số tài khoản ảo, số dư, lịch sử giao dịch và nạp tiền (giả lập).
-    /// Controller chỉ gọi <see cref="IBankService"/>, không tự đụng tới số dư.
+    /// "Internet Banking" của người dùng: xem số tài khoản ảo, số dư, lịch sử giao dịch và nạp tiền
+    /// (qua cổng VNPay khi đã cấu hình, hoặc nạp giả lập khi demo).
+    /// Controller chỉ gọi <see cref="IBankService"/> / <see cref="IVnPayService"/>, không tự đụng tới số dư.
     /// </summary>
     [Authorize]
     public class WalletController : Controller
     {
         private const int PageSize = 10;
         private readonly IBankService _bank;
+        private readonly IVnPayService _vnPay;
 
-        public WalletController(IBankService bank)
+        public WalletController(IBankService bank, IVnPayService vnPay)
         {
             _bank = bank;
+            _vnPay = vnPay;
         }
 
         private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+        /// <summary>
+        /// Nạp tiền giả lập (tự cộng số dư, không qua ngân hàng): chỉ dùng khi chưa cấu hình VNPay.
+        /// Đã có VNPay thì chỉ nạp được qua VNPay.
+        /// </summary>
+        private bool AllowSimulatedDeposit => !_vnPay.IsConfigured;
+
+        private static string? LocalOrNull(IUrlHelper url, string? returnUrl) =>
+            !string.IsNullOrEmpty(returnUrl) && url.IsLocalUrl(returnUrl) ? returnUrl : null;
 
         // GET /Wallet?page=2
         [HttpGet]
@@ -28,15 +42,23 @@ namespace DACN.Controllers
         {
             var account = await _bank.EnsureAccountAsync(CurrentUserId);
             var statement = await _bank.GetStatementAsync(account.Id, page, PageSize);
-            ViewBag.ReturnUrl = Url.IsLocalUrl(Request.Query["returnUrl"]) ? Request.Query["returnUrl"].ToString() : null;
+            ViewBag.ReturnUrl = LocalOrNull(Url, Request.Query["returnUrl"]);
+            ViewBag.VnPayEnabled = _vnPay.IsConfigured;
+            ViewBag.VnPayExpireMinutes = _vnPay.ExpireMinutes;
+            ViewBag.VnPayTopUps = _vnPay.IsConfigured ? await _vnPay.GetRecentTopUpsAsync(CurrentUserId, 5) : new List<DACN.Models.VnPayTopUp>();
             return View(statement);
         }
 
-        // POST /Wallet/Deposit
+        // POST /Wallet/Deposit (nạp giả lập)
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Deposit(long? amount, string? returnUrl)
         {
+            if (!AllowSimulatedDeposit)
+            {
+                TempData["ErrorMessage"] = "Vui lòng nạp tiền qua VNPay.";
+                return RedirectToAction(nameof(Index), new { returnUrl });
+            }
             if (amount is null)
             {
                 TempData["ErrorMessage"] = "Vui lòng nhập số tiền cần nạp.";
@@ -54,8 +76,58 @@ namespace DACN.Controllers
             }
 
             // Nạp tiền từ trang thanh toán (thiếu số dư) thì quay lại trang đó
-            if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl)) return Redirect(returnUrl);
+            if (LocalOrNull(Url, returnUrl) is { } back) return Redirect(back);
             return RedirectToAction(nameof(Index));
+        }
+
+        // POST /Wallet/VnPayCreate → chuyển khách sang trang thanh toán VNPay
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> VnPayCreate(long? amount, string? returnUrl)
+        {
+            returnUrl = LocalOrNull(Url, returnUrl);
+            if (!_vnPay.IsConfigured)
+            {
+                TempData["ErrorMessage"] = "Cổng VNPay chưa được cấu hình.";
+                return RedirectToAction(nameof(Index), new { returnUrl });
+            }
+            if (amount is null)
+            {
+                TempData["ErrorMessage"] = "Vui lòng nhập số tiền cần nạp.";
+                return RedirectToAction(nameof(Index), new { returnUrl });
+            }
+            try
+            {
+                var callbackUrl = Url.Action(nameof(VnPayReturn), "Wallet", null, Request.Scheme)!;
+                var paymentUrl = await _vnPay.CreateTopUpUrlAsync(CurrentUserId, amount.Value, ClientIp(), callbackUrl, returnUrl);
+                return Redirect(paymentUrl);
+            }
+            catch (BankException ex)
+            {
+                TempData["ErrorMessage"] = ex.Message;
+                return RedirectToAction(nameof(Index), new { returnUrl });
+            }
+        }
+
+        // GET /Wallet/VnPayReturn?vnp_...: VNPay chuyển khách về sau khi thanh toán.
+        // Không bắt đăng nhập: kết quả được xác thực bằng chữ ký của VNPay, không dựa vào phiên đăng nhập.
+        [HttpGet]
+        [AllowAnonymous]
+        public async Task<IActionResult> VnPayReturn()
+        {
+            var result = await _vnPay.ProcessCallbackAsync(Request.Query.Select(q => new KeyValuePair<string, string?>(q.Key, q.Value.ToString())));
+            var appReturnUrl = LocalOrNull(Url, result.TopUp?.ReturnUrl);
+
+            if (result.IsCredited)
+            {
+                TempData["SuccessMessage"] = result.Message;
+                // Nạp từ trang thanh toán đơn (thiếu số dư) thì quay lại thanh toán tiếp
+                if (appReturnUrl != null) return Redirect(appReturnUrl);
+                return RedirectToAction(nameof(Index));
+            }
+
+            TempData["ErrorMessage"] = result.Message;
+            return RedirectToAction(nameof(Index), new { returnUrl = appReturnUrl });
         }
 
         // GET /Wallet/Account → JSON số tài khoản + số dư (dùng cho trang khác hiển thị nhanh)
@@ -64,6 +136,14 @@ namespace DACN.Controllers
         {
             var a = await _bank.EnsureAccountAsync(CurrentUserId);
             return Json(new { accountNo = a.AccountNo, balance = a.Balance, balanceText = Money.Vnd(a.Balance) });
+        }
+
+        /// <summary>Địa chỉ IP của khách gửi kèm cho VNPay (vnp_IpAddr). Chạy trên máy cá nhân (::1) thì gửi 127.0.0.1.</summary>
+        private string ClientIp()
+        {
+            var ip = HttpContext.Connection.RemoteIpAddress;
+            if (ip == null || IPAddress.IsLoopback(ip)) return "127.0.0.1";
+            return (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
         }
     }
 }

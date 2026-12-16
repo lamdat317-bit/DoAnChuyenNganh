@@ -20,6 +20,13 @@ namespace DACN.Models
         [Display(Name = "Ngày tạo tài khoản")]
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+        /// <summary>Lần cuối tài khoản gửi yêu cầu tới web (UTC, ghi tối đa 1 lần/phút). Null: chưa đăng nhập lần nào.</summary>
+        [Display(Name = "Truy cập gần nhất")]
+        public DateTime? LastSeenAt { get; set; }
+
+        /// <summary>Lần đăng xuất gần nhất (UTC): đăng xuất xong thì không còn tính là đang hoạt động.</summary>
+        public DateTime? LastSignedOutAt { get; set; }
+
         // Navigation Properties
         public virtual ICollection<Facility> Facilities { get; set; } = new List<Facility>();
         public virtual ICollection<Booking> Bookings { get; set; } = new List<Booking>();

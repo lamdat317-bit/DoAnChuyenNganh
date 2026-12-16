@@ -4,17 +4,10 @@
     ViewData["Title"] = "Hồ sơ cá nhân";
     var u = Model.User;
     var initials = string.Concat(u.FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeLast(2).Select(w => char.ToUpper(w[0])));
-    var (vipClass, vipLabel) = Model.VipTier switch
-    {
-        VipTier.Platinum => ("platinum", "Bạch kim"),
-        VipTier.Gold => ("gold", "Vàng"),
-        VipTier.Silver => ("silver", "Bạc"),
-        _ => ("standard", "Thành viên")
-    };
+    var member = Model.Member;
+    var vipClass = member.CssClass;
+    var vipLabel = member.Tier == VipTier.Standard ? "Thành viên" : "Hạng " + member.Label;
     var roleLabel = DACN.Services.AppRoles.Label(u.Role);
-    // Tiến độ lên hạng tiếp theo
-    decimal nextTarget = Model.TotalSpent > 2000000 ? 0 : (Model.TotalSpent > 500000 ? 2000000 : 500000);
-    int progress = nextTarget == 0 ? 100 : (int)Math.Min(100, Model.TotalSpent * 100 / nextTarget);
 }
 
 <div class="container py-4" style="max-width: 1040px;">
@@ -105,20 +98,39 @@
                     <div class="panel panel-body h-100">
                         <h6 class="fw-bold text-ink mb-3"><i class="bi bi-gem text-success me-2"></i>Hạng thành viên</h6>
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="vip-badge @vipClass">@vipLabel</span>
-                            <span class="small text-muted">@Model.TotalSpent.ToString("N0")đ</span>
+                            <span class="vip-badge @vipClass"><i class="bi bi-gem"></i> @member.Label@(member.DiscountPercent > 0 ? $" · giảm {member.DiscountPercent}%" : "")</span>
+                            <span class="small text-muted" title="Chi tiêu 12 tháng gần nhất">@member.Spent.ToString("N0")đ / 12 tháng</span>
                         </div>
-                        <div class="progress mb-2" style="height: 10px;"><div class="progress-bar" style="width:@progress%"></div></div>
-                        <div class="small text-muted mb-4">
-                            @if (nextTarget == 0)
+                        <div class="progress mb-2" style="height: 10px;"><div class="progress-bar" style="width:@member.ProgressPercent%"></div></div>
+                        <div class="small text-muted mb-3">
+                            @if (member.NextTier is VipTier next)
                             {
-                                <span>Bạn đã đạt hạng cao nhất. Cảm ơn bạn!</span>
+                                <span>Chi tiêu thêm <strong class="text-ink">@(member.RemainingToNext!.Value.ToString("N0"))đ</strong> để lên hạng <strong class="text-ink">@DACN.Services.MembershipPolicy.Label(next)</strong> (giảm @DACN.Services.MembershipPolicy.DiscountPercent(next)% tiền sân).</span>
                             }
                             else
                             {
-                                <span>Chi tiêu thêm <strong class="text-ink">@((nextTarget - Model.TotalSpent).ToString("N0"))đ</strong> để lên hạng @(nextTarget == 500000 ? "Bạc" : "Vàng").</span>
+                                <span>Bạn đang ở hạng cao nhất: được giảm @member.DiscountPercent% tiền sân mỗi lần đặt.</span>
                             }
                         </div>
+                        <div class="small fw-semibold text-ink mb-1">Quyền lợi theo chi tiêu 12 tháng</div>
+                        <div class="d-grid gap-1 mb-2">
+                            @foreach (var tier in DACN.Services.MembershipPolicy.Tiers)
+                            {
+                                var upper = DACN.Services.MembershipPolicy.NextTier(tier);
+                                var pct = DACN.Services.MembershipPolicy.DiscountPercent(tier);
+                                var current = tier == member.Tier;
+                                <div class="d-flex align-items-center gap-2 small rounded-3 px-2 py-1"
+                                     style="@(current ? "background: var(--brand-50); border: 1px solid var(--brand-100);" : "border: 1px solid transparent;")"
+                                     data-tier="@tier" @(current ? "data-current=true" : "")>
+                                    <span class="vip-badge @DACN.Services.MembershipPolicy.CssClass(tier)" style="min-width: 4.5rem; justify-content: center;">@DACN.Services.MembershipPolicy.Label(tier)</span>
+                                    <span class="text-muted flex-grow-1">@(tier == VipTier.Standard
+                                        ? $"dưới {DACN.Services.MembershipPolicy.Threshold(upper!.Value):N0}đ"
+                                        : $"từ {DACN.Services.MembershipPolicy.Threshold(tier):N0}đ")</span>
+                                    <span class="text-nowrap @(pct > 0 ? "fw-semibold text-success" : "text-muted")">@(pct > 0 ? $"−{pct}% tiền sân" : "không giảm")</span>
+                                </div>
+                            }
+                        </div>
+                        <div class="small text-muted mb-4">Tính trên tiền đã thanh toán (trừ phần được hoàn) của các đơn đặt online trong 12 tháng gần nhất. Ưu đãi tự trừ khi bạn đặt sân.</div>
                         <div class="d-grid gap-2">
                             <a asp-controller="Booking" asp-action="MyBookings" class="btn btn-light"><i class="bi bi-ticket-perforated me-1"></i> Lịch đặt của tôi</a>
                             <a asp-controller="Teamwork" asp-action="MyMatches" class="btn btn-light"><i class="bi bi-people me-1"></i> Kèo của tôi</a>
