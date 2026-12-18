@@ -12,6 +12,8 @@
     var closedSegs = new List<(TimeSpan S, TimeSpan E)>();
     if (overnight && closeT < openT) closedSegs.Add((closeT, openT));
     var hoursText = Model.Facility != null ? DACN.Services.BookingRules.OpenHoursText(Model.Facility) : "";
+    // Giờ mở cửa chưa có giá: khách không đặt được (hệ thống không tự áp giá mặc định)
+    var unpriced = Model.Facility != null ? DACN.Services.BookingRules.UnpricedOpenHours(Model.Facility, Model.TimeSlots) : new();
 }
 
 <div class="page-header">
@@ -29,6 +31,16 @@
 </div>
 
 <div class="container" style="max-width: 980px;">
+    @if (unpriced.Any())
+    {
+        <div class="alert alert-warning d-flex gap-2 align-items-start">
+            <i class="bi bi-exclamation-triangle-fill mt-1"></i>
+            <div>
+                <div class="fw-semibold">Còn khung giờ mở cửa chưa có giá: @DACN.Services.BookingRules.RangesText(unpriced)</div>
+                <div class="small">Khách không đặt được các khung này (lịch trống hiện "Chưa có giá"). Thêm khung giá bên dưới để mở bán; đơn tại quầy vẫn tạo được nếu bạn nhập giá riêng.</div>
+            </div>
+        </div>
+    }
     <div class="panel mb-4">
         <div class="panel-header"><h5 class="panel-title"><i class="bi bi-bar-chart-steps"></i> Tổng quan trong ngày</h5></div>
         <div class="panel-body">

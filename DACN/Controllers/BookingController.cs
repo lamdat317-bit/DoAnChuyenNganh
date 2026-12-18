@@ -62,27 +62,11 @@ namespace DACN.Controllers
                     || (isManager && b.Court != null && b.Court.Facility != null && b.Court.Facility.Staff.Any(s => s.UserId == userId))));
         }
 
-        // Trả ảnh biên lai từ SQL — chỉ người đặt, chủ sân hoặc Admin xem được
-        [Authorize]
-        [HttpGet]
-        public async Task<IActionResult> ProofImage(int bookingId)
-        {
-            if (!await CanAccessBookingAsync(bookingId)) return Forbid();
-            var proof = await _unitOfWork.PaymentProofs.FirstOrDefaultAsync(p => p.BookingId == bookingId);
-            if (proof == null) return NotFound();
-            Response.Headers.CacheControl = "private, max-age=86400";
-            // Ảnh SVG do người dùng gửi: chặn script nếu ai đó mở trực tiếp link ảnh
-            Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
-            Response.Headers.XContentTypeOptions = "nosniff";
-            return File(proof.Data, proof.ContentType);
-        }
-
-        // 1. Tìm kiếm sân theo môn thể thao, từ khóa địa điểm, tỉnh thành và sắp xếp
+        // 1. Tìm kiếm sân theo môn thể thao, từ khóa địa điểm, tỉnh thành, giá, giờ còn trống và sắp xếp
         public async Task<IActionResult> Index(int? sportTypeId, string? keyword, int? cityId, string? sortBy,
-            decimal? minPrice, decimal? maxPrice, int page = 1, string? sport = null)
+            decimal? minPrice, decimal? maxPrice, int page = 1, string? sport = null,
+            DateOnly? date = null, string? from = null, string? to = null)
         {
-            const int pageSize = 12;
-
             // Cho phép lọc theo tên môn (vd ?sport=tennis) — dùng cho link ở footer / chia sẻ
             if (!sportTypeId.HasValue && !string.IsNullOrWhiteSpace(sport))
             {
@@ -91,18 +75,37 @@ namespace DACN.Controllers
                     .FirstOrDefault(t => t.Name.ToLower().Contains(s));
                 sportTypeId = match?.Id;
             }
-            var facilities = await _facilityService.SearchFacilitiesAsync(sportTypeId, keyword, cityId, sortBy);
 
-            // Lọc theo khoảng giá (theo giá thấp nhất của cụm sân)
-            if (minPrice.HasValue && minPrice.Value > 0) facilities = facilities.Where(f => f.MinPrice >= minPrice.Value).ToList();
-            if (maxPrice.HasValue && maxPrice.Value > 0) facilities = facilities.Where(f => f.MinPrice <= maxPrice.Value).ToList();
+            // Lọc "còn trống": cần đủ ngày + giờ bắt đầu + giờ kết thúc hợp lệ, chưa qua giờ
+            TimeSpan? freeFrom = BookingRules.TryParseHm(from, out var f1) ? f1 : null;
+            TimeSpan? freeTo = BookingRules.TryParseHm(to, out var t1) ? t1 : null;
+            string? freeError = null;
+            if (date.HasValue || freeFrom.HasValue || freeTo.HasValue)
+            {
+                if (!date.HasValue || !freeFrom.HasValue || !freeTo.HasValue)
+                    freeError = "Chọn đủ ngày, giờ bắt đầu và giờ kết thúc để lọc sân còn trống.";
+                else if (freeTo <= freeFrom)
+                    freeError = "Giờ kết thúc phải sau giờ bắt đầu.";
+                else if (BookingRules.At(date.Value, freeFrom.Value) <= VnTime.Now)
+                    freeError = "Khung giờ này đã qua, hãy chọn giờ khác.";
+            }
+
+            var result = await _facilityService.SearchAsync(new FacilitySearchQuery
+            {
+                SportTypeId = sportTypeId,
+                Keyword = keyword,
+                CityId = cityId,
+                SortBy = sortBy,
+                MinPrice = minPrice,
+                MaxPrice = maxPrice,
+                FreeDate = freeError == null ? date : null,
+                FreeFrom = freeError == null ? freeFrom : null,
+                FreeTo = freeError == null ? freeTo : null,
+                Page = page
+            });
 
             var sportTypes = await _unitOfWork.SportTypes.GetAllAsync();
             var cities = await _unitOfWork.CityProvinces.GetAllAsync();
-
-            var totalCount = facilities.Count;
-            var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
-            page = Math.Clamp(page, 1, totalPages);
 
             ViewBag.SportTypes = new SelectList(sportTypes, "Id", "Name", sportTypeId);
             ViewBag.SportTypeList = sportTypes.ToList();
@@ -113,28 +116,21 @@ namespace DACN.Controllers
             ViewBag.SelectedSortBy = sortBy;
             ViewBag.MinPrice = minPrice;
             ViewBag.MaxPrice = maxPrice;
-            ViewBag.Page = page;
-            ViewBag.TotalPages = totalPages;
-            ViewBag.TotalCount = totalCount;
+            ViewBag.FreeDate = date;
+            ViewBag.FreeFrom = freeFrom;
+            ViewBag.FreeTo = freeTo;
+            ViewBag.FreeError = freeError;
+            ViewBag.Page = result.Page;
+            ViewBag.TotalPages = result.TotalPages;
+            ViewBag.TotalCount = result.TotalCount;
 
             // Dữ liệu cho chế độ xem bản đồ: toàn bộ kết quả lọc có tọa độ GPS
-            ViewBag.MapData = facilities
-                .Where(f => FacilityMap.HasCoordinates(f.Latitude, f.Longitude))
-                .Select(f => new
-                {
-                    id = f.Id,
-                    name = f.Name,
-                    addr = f.Address,
-                    sport = f.SportTypeName,
-                    price = f.MinPrice,
-                    rating = f.ReviewCount > 0 ? f.AverageRating : (double?)null,
-                    lat = f.Latitude!.Value,
-                    lng = f.Longitude!.Value,
-                    courtId = f.FirstCourtId
-                })
+            ViewBag.MapData = result.MapPoints
+                .Select(p => new { id = p.Id, name = p.Name, addr = p.Address, sport = p.Sport, price = p.MinPrice,
+                                   rating = p.Rating, lat = p.Lat, lng = p.Lng, courtId = p.CourtId })
                 .ToList();
 
-            return View(facilities.Skip((page - 1) * pageSize).Take(pageSize).ToList());
+            return View(result.Items);
         }
 
         // ===== Sân yêu thích =====
@@ -190,11 +186,10 @@ namespace DACN.Controllers
                 .OrderByDescending(f => f.CreatedAt)
                 .Select(f => f.FacilityId)
                 .ToListAsync();
-            var all = await _facilityService.SearchFacilitiesAsync(null, null);
-            var model = ids.Select(id => all.FirstOrDefault(f => f.Id == id))
-                .Where(f => f != null)
-                .Select(f => f!)
-                .ToList();
+            // Chỉ đọc các sân đã lưu (trước đây nạp mọi cụm sân rồi lọc trong bộ nhớ)
+            var found = (await _facilityService.SearchAsync(new FacilitySearchQuery { Ids = ids, IncludeMap = false })).Items
+                .ToDictionary(f => f.Id);
+            var model = ids.Where(found.ContainsKey).Select(id => found[id]).ToList();
             return View(model);
         }
 
@@ -209,7 +204,7 @@ namespace DACN.Controllers
             }
             else
             {
-                selectedDate = DateOnly.FromDateTime(DateTime.Today);
+                selectedDate = DateOnly.FromDateTime(VnTime.Today);
             }
 
             try
@@ -281,7 +276,7 @@ namespace DACN.Controllers
 
             if (dto.BookingDate == default)
             {
-                dto.BookingDate = DateOnly.FromDateTime(DateTime.Today);
+                dto.BookingDate = DateOnly.FromDateTime(VnTime.Today);
             }
 
             // Đặt nhiều sân con 1 lần: mỗi sân gửi lên 1 bộ (itemCourtId, itemStart, itemEnd)
@@ -491,7 +486,7 @@ namespace DACN.Controllers
                 .GroupBy(x => x.BookingId)
                 .ToDictionary(g => g.Key, g => g.First().Id);
 
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(VnTime.Today);
 
             var filteredBookings = filter?.ToLower() switch
             {
@@ -550,10 +545,10 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(MyBookings));
             }
 
-            if (!DACN.Services.BookingRules.CanReview(booking, DateTime.Now))
+            if (!DACN.Services.BookingRules.CanReview(booking, VnTime.Now))
             {
                 var endsAt = DACN.Services.BookingRules.EndsAt(booking);
-                TempData["ErrorMessage"] = endsAt > DateTime.Now && booking.Status != BookingStatus.Cancelled
+                TempData["ErrorMessage"] = endsAt > VnTime.Now && booking.Status != BookingStatus.Cancelled
                     ? $"Chưa kết thúc giờ chơi. Bạn có thể đánh giá sau {endsAt:HH:mm} ngày {endsAt:dd/MM/yyyy}."
                     : "Bạn chỉ có thể đánh giá sau khi đã thanh toán và kết thúc giờ chơi.";
                 return RedirectToAction(nameof(MyBookings));
@@ -632,7 +627,7 @@ namespace DACN.Controllers
 
             // Sân con đang bảo trì ngay lúc này (hiện nhãn trên thẻ sân)
             var courtIds = facility.Courts.Select(c => c.Id).ToList();
-            var nowLocal = DateTime.Now;
+            var nowLocal = VnTime.Now;
             ViewBag.MaintenanceNow = (await _unitOfWork.Context.CourtMaintenances.AsNoTracking()
                     .Where(m => courtIds.Contains(m.CourtId) && m.StartAt <= nowLocal && m.EndAt > nowLocal)
                     .ToListAsync())
@@ -702,7 +697,7 @@ namespace DACN.Controllers
                 id = r.FacilityId.ToString(),
                 name = r.Name,
                 sport = r.Sport ?? "Thể thao",
-                price = (r.MinPrice ?? BookingRules.DefaultPricePerHour).ToString("N0"),
+                price = r.MinPrice is > 0 ? r.MinPrice.Value.ToString("N0") : "", // rỗng = chưa có bảng giá
                 img = r.CoverId.HasValue ? DACN.Services.FacilityService.PhotoUrl(r.CoverId.Value) : DACN.Services.FacilityService.GetSportCoverImage(r.Sport, r.FacilityId)
             }));
         }

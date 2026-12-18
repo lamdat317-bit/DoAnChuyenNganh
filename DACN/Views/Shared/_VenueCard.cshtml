@@ -4,7 +4,7 @@
 }
 <div class="card venue-card card-hover"
      data-venue-id="@Model.Id" data-venue-name="@Model.Name" data-venue-img="@img"
-     data-venue-addr="@Model.Address" data-venue-price="@Model.MinPrice.ToString("N0")" data-venue-sport="@Model.SportTypeName">
+     data-venue-addr="@Model.Address" data-venue-price="@(Model.MinPrice > 0 ? Model.MinPrice.ToString("N0") : "")" data-venue-sport="@Model.SportTypeName">
     <div class="cover">
         <a asp-area="" asp-controller="Booking" asp-action="FacilityDetail" asp-route-id="@Model.Id" class="d-block h-100" tabindex="-1" aria-hidden="true">
             <img src="@img" alt="@Model.Name" loading="lazy" />
@@ -38,7 +38,14 @@
             }
         </div>
         <div class="foot">
-            <div class="price">@Model.MinPrice.ToString("N0")đ<small>/giờ</small></div>
+            @if (Model.MinPrice > 0)
+            {
+                <div class="price">@Model.MinPrice.ToString("N0")đ<small>/giờ</small></div>
+            }
+            else
+            {
+                <div class="small text-muted">Chưa có giá</div>
+            }
             @if (Model.FirstCourtId > 0)
             {
                 <a asp-area="" asp-controller="Booking" asp-action="Matrix" asp-route-courtId="@Model.FirstCourtId" class="btn btn-primary btn-sm"><i class="bi bi-calendar-check me-1"></i>Đặt sân</a>

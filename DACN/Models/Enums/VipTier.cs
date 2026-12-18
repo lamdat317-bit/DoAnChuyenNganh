@@ -4,7 +4,6 @@ namespace DACN.Models.Enums
     {
         Standard = 1,
         Silver = 2,
-        Gold = 3,
-        Platinum = 4
+        Gold = 3
     }
 }

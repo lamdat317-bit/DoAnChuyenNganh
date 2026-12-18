@@ -36,11 +36,13 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 // 2. Cấu hình ASP.NET Core Identity
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
-    options.Password.RequireDigit = false;
-    options.Password.RequiredLength = 6;
+    // Mật khẩu tối thiểu 8 ký tự, có chữ hoa, chữ thường và chữ số (mật khẩu demo Password@123 đạt yêu cầu).
+    // Chỉ áp dụng khi tạo tài khoản / đổi mật khẩu; tài khoản cũ vẫn đăng nhập bằng mật khẩu cũ.
+    options.Password.RequiredLength = 8;
+    options.Password.RequireDigit = true;
+    options.Password.RequireLowercase = true;
+    options.Password.RequireUppercase = true;
     options.Password.RequireNonAlphanumeric = false;
-    options.Password.RequireUppercase = false;
-    options.Password.RequireLowercase = false;
 
     // Chống dò mật khẩu: sai 5 lần liên tiếp thì tạm khóa đăng nhập 5 phút
     options.Lockout.MaxFailedAccessAttempts = 5;
@@ -48,6 +50,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     options.Lockout.AllowedForNewUsers = true;
 })
 .AddEntityFrameworkStores<ApplicationDbContext>()
+.AddErrorDescriber<VietnameseIdentityErrorDescriber>()
 .AddDefaultTokenProviders()
 .AddClaimsPrincipalFactory<AppClaimsPrincipalFactory>();
 
@@ -76,6 +79,7 @@ builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddScoped<IFacilityService, DACN.Services.FacilityService>();
 // Bảo trì sân con + chuyển đơn sang sân con khác
 builder.Services.AddScoped<ICourtOperationsService, CourtOperationsService>();
+builder.Services.AddScoped<IMatchmakingService, MatchmakingService>();
 // Tin nhắn nội bộ Chủ sân <-> Quản lý sân
 builder.Services.AddScoped<IMessageService, MessageService>();
 
@@ -172,7 +176,7 @@ app.UseAuthorization();
 app.UseMiddleware<DACN.Services.LastSeenMiddleware>(); // ghi lần truy cập gần nhất: trang Người dùng biết ai đang hoạt động
 app.UseRateLimiter(); // sau xác thực để đếm riêng từng tài khoản
 
-// 6. Định tuyến Areas (Admin / Owner)
+// 6. Định tuyến Areas: /Admin (quản trị hệ thống) và /Owner (vận hành cụm sân), cả hai do Chủ sân / Quản lý sân dùng
 app.MapControllerRoute(
     name: "areas",
     pattern: "{area:exists}/{controller=Facility}/{action=Index}/{id?}");
@@ -210,7 +214,7 @@ using (var scope = app.Services.CreateScope())
         }
         else
         {
-            // Chạy thật: chỉ tạo danh mục + Admin từ cấu hình, không có tài khoản mật khẩu mặc định
+            // Chạy thật: chỉ tạo danh mục + tài khoản Chủ sân từ cấu hình, không có tài khoản mật khẩu mặc định
             await ProductionSeeder.SeedAsync(context, userManager, app.Configuration, seedLogger);
         }
 
@@ -223,10 +227,6 @@ using (var scope = app.Services.CreateScope())
             var funded = await DemoWalletSeeder.SeedAsync(context, bank);
             if (funded > 0) seedLogger.LogInformation("Đã nạp tiền mẫu cho {Count} ví.", funded);
         }
-
-        // Chuyển ảnh biên lai cũ (file trong wwwroot/uploads) vào SQL
-        var importedProofs = await PaymentProofImporter.ImportAsync(context, app.Environment.WebRootPath);
-        if (importedProofs > 0) seedLogger.LogInformation("Đã chuyển {Count} ảnh biên lai vào SQL.", importedProofs);
     }
     catch (Exception ex)
     {

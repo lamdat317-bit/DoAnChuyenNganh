@@ -19,6 +19,25 @@ namespace DACN.Services
         /// <summary>Số người đội khách mà chủ kèo mong muốn.</summary>
         public static int OpponentSize(this MatchPost p) => Math.Max(1, p.TotalSlots - p.CurrentSlots);
 
+        /// <summary>
+        /// Số người đội khách được lệch so với yêu cầu của chủ kèo: đội từ 5 người trở lên (bóng đá) thiếu / thừa 1 người
+        /// vẫn đá được; đội nhỏ (cầu lông đôi, pickleball đôi...) phải đúng số người.
+        /// </summary>
+        public static int TeamSizeTolerance(int size) => size >= 5 ? 1 : 0;
+
+        /// <summary>Lỗi số người của đội xin nhận kèo Tìm đối; null nếu hợp lệ.</summary>
+        public static string? TeamSizeError(this MatchPost p, int? teamSize)
+        {
+            if (teamSize is null or < 1) return "Vui lòng nhập số người của đội bạn.";
+            if (teamSize > MaxPlayersPerTeam) return $"Mỗi đội tối đa {MaxPlayersPerTeam} người.";
+            int need = p.OpponentSize();
+            int tolerance = TeamSizeTolerance(need);
+            if (Math.Abs(teamSize.Value - need) <= tolerance) return null;
+            return tolerance == 0
+                ? $"Kèo này đá {Format(p.CurrentSlots, need)}: đội bạn cần đúng {need} người."
+                : $"Kèo này đá {Format(p.CurrentSlots, need)}: đội bạn cần từ {need - tolerance} đến {need + tolerance} người.";
+        }
+
         /// <summary>Chuỗi đội hình kiểu "7 đấu 7".</summary>
         public static string Format(int homeSize, int awaySize) => $"{homeSize} đấu {awaySize}";
 

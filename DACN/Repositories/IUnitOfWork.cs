@@ -17,11 +17,9 @@ namespace DACN.Repositories
         IRepository<CityProvince> CityProvinces { get; }
         IRepository<FacilityService> FacilityServices { get; }
         IRepository<BookingServiceDetail> BookingServiceDetails { get; }
-        IRepository<CustomerProfile> CustomerProfiles { get; }
         IRepository<MatchPost> MatchPosts { get; }
         IRepository<MatchJoinRequest> MatchJoinRequests { get; }
         IRepository<Review> Reviews { get; }
-        IRepository<BookingPaymentProof> PaymentProofs { get; }
         ApplicationDbContext Context { get; }
 
         Task<int> CompleteAsync();

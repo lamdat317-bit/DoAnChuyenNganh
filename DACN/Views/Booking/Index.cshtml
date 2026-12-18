@@ -11,8 +11,14 @@
     int totalPages = ViewBag.TotalPages ?? 1;
     int totalCount = ViewBag.TotalCount ?? Model.Count;
     var sportList = ViewBag.SportTypeList as List<DACN.Models.SportType> ?? new();
+    DateOnly? freeDate = ViewBag.FreeDate as DateOnly?;
+    TimeSpan? freeFrom = ViewBag.FreeFrom as TimeSpan?;
+    TimeSpan? freeTo = ViewBag.FreeTo as TimeSpan?;
+    string? freeError = ViewBag.FreeError as string;
+    // Các mốc giờ chẵn cho bộ lọc "còn trống" (đặt sân theo ô 1 tiếng)
+    var hourOptions = Enumerable.Range(0, 25).Select(h => TimeSpan.FromHours(h)).ToList();
     bool hasFilter = !string.IsNullOrEmpty(keyword) || selectedSport != null || selectedCity != null
-                     || minPrice != null || maxPrice != null || !string.IsNullOrEmpty(selectedSort);
+                     || minPrice != null || maxPrice != null || !string.IsNullOrEmpty(selectedSort) || freeDate != null;
 
     // Giữ nguyên bộ lọc khi đổi trang / đổi môn
     Dictionary<string, string> RouteWith(int? sport, int pg)
@@ -24,6 +30,9 @@
         if (!string.IsNullOrEmpty(selectedSort)) d["sortBy"] = selectedSort!;
         if (minPrice.HasValue) d["minPrice"] = minPrice.Value.ToString("0");
         if (maxPrice.HasValue) d["maxPrice"] = maxPrice.Value.ToString("0");
+        if (freeDate.HasValue) d["date"] = freeDate.Value.ToString("yyyy-MM-dd");
+        if (freeFrom.HasValue) d["from"] = DACN.Services.BookingRules.Hm(freeFrom.Value);
+        if (freeTo.HasValue) d["to"] = DACN.Services.BookingRules.Hm(freeTo.Value);
         if (pg > 1) d["page"] = pg.ToString();
         return d;
     }
@@ -115,6 +124,49 @@
             </div>
             <div class="col-lg-1 col-md-12 d-flex gap-2">
                 <button type="submit" class="btn btn-primary flex-grow-1" title="Lọc"><i class="bi bi-funnel"></i><span class="d-lg-none ms-1">Lọc</span></button>
+            </div>
+        </div>
+        @* Lọc theo giờ còn trống: chỉ hiện cụm sân còn ít nhất 1 sân đặt được trọn khung giờ đã chọn *@
+        <div class="row g-2 align-items-end mt-1">
+            <div class="col-lg-3 col-md-4">
+                <label class="form-label small" for="freeDate"><i class="bi bi-calendar-check me-1"></i>Còn trống ngày</label>
+                <input type="date" id="freeDate" name="date" class="form-control" value="@freeDate?.ToString("yyyy-MM-dd")" min="@DACN.Services.VnTime.Today.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="col-lg-2 col-md-4 col-6">
+                <label class="form-label small" for="freeFrom">Từ</label>
+                <select id="freeFrom" name="from" class="form-select">
+                    <option value="">--:--</option>
+                    @foreach (var h in hourOptions.Take(24))
+                    {
+                        var v = DACN.Services.BookingRules.Hm(h);
+                        <option value="@v" selected="@(freeFrom == h ? "selected" : null)">@v</option>
+                    }
+                </select>
+            </div>
+            <div class="col-lg-2 col-md-4 col-6">
+                <label class="form-label small" for="freeTo">Đến</label>
+                <select id="freeTo" name="to" class="form-select">
+                    <option value="">--:--</option>
+                    @foreach (var h in hourOptions.Skip(1))
+                    {
+                        var v = DACN.Services.BookingRules.Hm(h);
+                        <option value="@v" selected="@(freeTo == h ? "selected" : null)">@v</option>
+                    }
+                </select>
+            </div>
+            <div class="col-lg-5 col-md-12 small text-muted pb-2">
+                @if (freeError != null)
+                {
+                    <span class="text-danger"><i class="bi bi-exclamation-circle me-1"></i>@freeError</span>
+                }
+                else if (freeDate != null)
+                {
+                    <span class="text-success"><i class="bi bi-check2-circle me-1"></i>Chỉ hiện sân còn trống @freeDate.Value.ToString("dd/MM") @DACN.Services.BookingRules.Hm(freeFrom!.Value)–@DACN.Services.BookingRules.Hm(freeTo!.Value)</span>
+                }
+                else
+                {
+                    <span>Chọn ngày và giờ để chỉ xem sân còn trống.</span>
+                }
             </div>
         </div>
     </form>
@@ -286,7 +338,7 @@
                         '<div class="fw-bold text-ink text-truncate">' + esc(d.name) + '</div>' +
                         '<div class="small text-muted text-truncate"><i class="bi bi-geo-alt me-1"></i>' + esc(d.addr) + '</div>' +
                         '<div class="d-flex justify-content-between align-items-center mt-1 small">' +
-                        '<span class="price" style="font-size:.9rem">' + fmt(d.price) + 'đ<small>/giờ</small></span>' +
+                        (d.price > 0 ? '<span class="price" style="font-size:.9rem">' + fmt(d.price) + 'đ<small>/giờ</small></span>' : '<span class="small text-muted">Chưa có giá</span>') +
                         (d.km != null ? '<span class="badge-soft info"><i class="bi bi-signpost"></i> ' + d.km.toFixed(1) + ' km</span>'
                             : (d.rating ? '<span class="rating-inline"><i class="bi bi-star-fill"></i> ' + Number(d.rating).toFixed(1) + '</span>' : '')) +
                         '</div></button>';
@@ -323,7 +375,7 @@
                             '<div class="fw-bold mb-1">' + esc(d.name) + '</div>' +
                             '<div class="small text-muted mb-2">' + esc(d.addr) + '</div>' +
                             '<div class="d-flex gap-2 align-items-center justify-content-between">' +
-                            '<span class="price" style="font-size:.95rem">' + fmt(d.price) + 'đ</span>' +
+                            (d.price > 0 ? '<span class="price" style="font-size:.95rem">' + fmt(d.price) + 'đ</span>' : '<span class="small text-muted">Chưa có giá</span>') +
                             '<span class="d-flex gap-1"><a class="btn btn-light btn-sm" href="' + detailUrl + d.id + '">Chi tiết</a>' +
                             (d.courtId > 0 ? '<a class="btn btn-primary btn-sm" href="' + matrixUrl + d.courtId + '">Đặt sân</a>' : '') +
                             '</span></div></div>'

@@ -127,7 +127,7 @@ namespace DACN.Areas.Admin.Controllers
             // Ẩn cụm sân chỉ chặn đơn mới: khách đã đặt vẫn tới chơi, nên phải nhắc các đơn còn lại
             if (!approve)
             {
-                var now = DateTime.Now;
+                var now = VnTime.Now;
                 var today = DateOnly.FromDateTime(now);
                 var upcoming = (await _context.Bookings.AsNoTracking()
                         .Where(BookingRules.IsActive(BookingRules.HoldThreshold(DateTime.UtcNow)))

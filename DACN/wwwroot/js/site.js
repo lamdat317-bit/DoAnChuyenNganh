@@ -202,7 +202,7 @@
             var img = document.createElement('img'); img.src = x.img; img.alt = ''; img.loading = 'lazy';
             var body = document.createElement('div'); body.className = 'min-w-0';
             var n = document.createElement('div'); n.className = 'name text-truncate'; n.textContent = x.name;
-            var m = document.createElement('div'); m.className = 'meta text-truncate'; m.textContent = x.sport + ' · từ ' + x.price + 'đ/giờ';
+            var m = document.createElement('div'); m.className = 'meta text-truncate'; m.textContent = x.sport + (x.price ? ' · từ ' + x.price + 'đ/giờ' : ' · chưa có giá');
             body.appendChild(n); body.appendChild(m);
             a.appendChild(img); a.appendChild(body);
             row.appendChild(a);

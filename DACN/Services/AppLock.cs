@@ -13,6 +13,12 @@ namespace DACN.Services
     {
         private const int TimeoutMs = 15000;
 
+        /// <summary>
+        /// Khóa lịch đặt của 1 cụm sân trong 1 ngày. Mọi thao tác thêm đơn vào một khung giờ (đặt online, đặt tại quầy,
+        /// chuyển sân) đều lấy chung khóa này rồi mới kiểm tra trùng lịch, nên hai thao tác cùng lúc không chen vào cùng một chỗ.
+        /// </summary>
+        public static string BookingDay(int facilityId, System.DateOnly date) => $"booking-day:{facilityId}:{date:yyyyMMdd}";
+
         public static Task AcquireAsync(ApplicationDbContext db, string resource) =>
             db.Database.ExecuteSqlInterpolatedAsync($@"
 DECLARE @r int;

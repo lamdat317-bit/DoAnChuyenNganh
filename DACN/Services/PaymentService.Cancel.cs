@@ -91,7 +91,7 @@ namespace DACN.Services
             var ctx = await LoadCancelContextAsync(b, userId);
             if (ctx == null) return new CancelPreview(false, "Đơn đặt sân không tồn tại.", false, 0, 0, 0);
             var (block, percent) = EvaluateCancel(ctx);
-            bool isPaid = ctx.WalletPayment != null || b!.PaymentStatus is PaymentStatus.Paid or PaymentStatus.AwaitingVerification;
+            bool isPaid = ctx.WalletPayment != null || b!.PaymentStatus == PaymentStatus.Paid;
             long paid = 0, moved = 0;
             if (isPaid)
             {
@@ -183,9 +183,9 @@ namespace DACN.Services
                             .SetProperty(x => x.RefundNote, refundNote)
                             .SetProperty(x => x.PaymentNote, x => note ?? x.PaymentNote));
                     }
-                    else if (b.PaymentStatus is PaymentStatus.Paid or PaymentStatus.AwaitingVerification)
+                    else if (b.PaymentStatus == PaymentStatus.Paid)
                     {
-                        // Đơn trả bằng hình thức cũ (không qua ví): giữ luồng hoàn tay của chủ sân
+                        // Đơn đã trả tiền nhưng không qua ví (thu tiền mặt tại quầy): chủ sân hoàn tay ở trang Hoàn tiền
                         refund = Money.ToVnd(BookingRules.RefundAmountFor(total, percent));
                         await _db.Bookings.Where(x => x.Id == bookingId).ExecuteUpdateAsync(s => s
                             .SetProperty(x => x.Status, BookingStatus.Cancelled)

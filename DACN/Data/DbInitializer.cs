@@ -161,7 +161,7 @@ namespace DACN.Data
                         {
                             CustomerId = customerUser.Id,
                             CourtId = court2.Id,
-                            BookingDate = DateOnly.FromDateTime(DateTime.Today.AddDays(1)),
+                            BookingDate = DateOnly.FromDateTime(DACN.Services.VnTime.Today.AddDays(1)),
                             StartTime = new TimeSpan(19, 0, 0),
                             EndTime = new TimeSpan(20, 0, 0),
                             TotalAmount = 250000m,
@@ -193,7 +193,7 @@ namespace DACN.Data
                 // Dữ liệu demo: nếu mọi kèo đang mở đều đã qua ngày thì dời các kèo đó lên những ngày tới,
                 // để trang Ghép đội không bị trống khi chạy lại project sau vài ngày.
                 // Không dời kèo gắn với đơn đặt sân: ngày giờ của kèo đó phải giữ đúng theo đơn.
-                var todayForPosts = DateOnly.FromDateTime(DateTime.Today);
+                var todayForPosts = DateOnly.FromDateTime(DACN.Services.VnTime.Today);
                 if (context.MatchPosts.Any()
                     && !DACN.Services.MatchPostQueries.NotStarted(context.MatchPosts).Any(p => p.Status != MatchPostStatus.Cancelled))
                 {
@@ -224,6 +224,7 @@ namespace DACN.Data
                     }
                 }
 
+                await EnsureDemoPricesAsync(context);
                 await EnsureDemoManagerAsync(context, userManager);
                 return;
             }
@@ -326,6 +327,7 @@ namespace DACN.Data
 
             await context.TimeSlots.AddRangeAsync(timeSlots);
             await context.SaveChangesAsync();
+            await EnsureDemoPricesAsync(context); // bảng giá cho các sân con còn lại (5B, 7A, Pickleball 02) và phủ kín giờ mở cửa
 
             // 6. Tạo 1 đơn đặt sân mẫu: tối mai 19:00–20:30 ở Sân 5A, kèo ghép đội mẫu bên dưới diễn ra đúng khung giờ này
             var sampleStart = new TimeSpan(19, 0, 0);
@@ -334,10 +336,10 @@ namespace DACN.Data
             {
                 CustomerId = customer.Id,
                 CourtId = c1.Id,
-                BookingDate = DateOnly.FromDateTime(DateTime.Today.AddDays(1)),
+                BookingDate = DateOnly.FromDateTime(DACN.Services.VnTime.Today.AddDays(1)),
                 StartTime = sampleStart,
                 EndTime = sampleEnd,
-                TotalAmount = Services.BookingRules.CalculatePrice(timeSlots.Where(s => s.CourtId == c1.Id), sampleStart, sampleEnd),
+                TotalAmount = Services.BookingRules.CalculatePrice(timeSlots.Where(s => s.CourtId == c1.Id), sampleStart, sampleEnd) ?? 0m,
                 Status = BookingStatus.Confirmed,
                 PaymentStatus = PaymentStatus.Paid,
                 CreatedAt = DateTime.UtcNow
@@ -360,6 +362,49 @@ namespace DACN.Data
         /// tài khoản admin@datsan247.vn cũ (nếu có) được chuyển thành Quản lý sân mẫu, giữ nguyên Id / mật khẩu / ví.
         /// Lúc vừa tạo / chuyển đổi thì giao sẵn toàn bộ cụm sân để demo (sau đó Chủ sân tự giao / bỏ giao, seeder không động vào nữa).
         /// </summary>
+        private static (TimeSpan Start, TimeSpan End, decimal Price, bool Peak) P(double from, double to, decimal price, bool peak = false)
+            => (TimeSpan.FromHours(from), TimeSpan.FromHours(to), price, peak);
+
+        /// <summary>
+        /// Bảng giá mẫu của các sân con thuộc 2 cụm sân demo đầu tiên. Hệ thống không còn giá mặc định
+        /// (khung giờ chưa có giá thì không bán), nên dữ liệu mẫu phải khai đủ giá trong giờ mở cửa.
+        /// </summary>
+        private static readonly Dictionary<string, (TimeSpan Start, TimeSpan End, decimal Price, bool Peak)[]> DemoPriceTables = new()
+        {
+            ["Sân 5A (Cỏ nhân tạo)"] = new[] { P(6, 16, 180000m), P(16, 20, 300000m, true), P(20, 23, 220000m) },
+            ["Sân 5B (Cỏ nhân tạo)"] = new[] { P(6, 16, 180000m), P(16, 20, 300000m, true), P(20, 23, 220000m) },
+            ["Sân 7A (Sân lớn)"] = new[] { P(6, 16, 350000m), P(16, 20, 550000m, true), P(20, 23, 450000m) },
+            ["Sân Pickleball Pro 01"] = new[] { P(5.5, 6, 120000m), P(6, 17, 120000m), P(17, 22, 200000m, true), P(22, 22.5, 200000m) },
+            ["Sân Pickleball Pro 02"] = new[] { P(5.5, 6, 120000m), P(6, 17, 120000m), P(17, 22, 200000m, true), P(22, 22.5, 200000m) },
+        };
+
+        /// <summary>
+        /// Bù bảng giá cho sân con demo (chỉ Development). Trước đây Sân 5B, 7A, Pickleball 02 không có khung giá mà dùng
+        /// giá mặc định 200.000đ/giờ; sau khi bỏ giá mặc định thì các sân này không đặt được nữa. Chỉ thêm đoạn giờ chưa có
+        /// khung giá nào phủ, không sửa giá Chủ sân đã nhập; chạy lại nhiều lần an toàn.
+        /// </summary>
+        public static async Task EnsureDemoPricesAsync(ApplicationDbContext context)
+        {
+            var demoFacilityNames = new[] { "Sân Bóng Đá Chảo Lửa Cầu Giấy", "CLB Pickleball & Tennis Star" };
+            var names = DemoPriceTables.Keys.ToList();
+            var courts = context.Courts
+                .Where(c => names.Contains(c.Name) && c.Facility != null && demoFacilityNames.Contains(c.Facility.Name))
+                .Select(c => new { c.Id, c.Name, Slots = c.TimeSlots.Select(t => new { t.StartTime, t.EndTime }).ToList() })
+                .ToList();
+
+            int added = 0;
+            foreach (var court in courts)
+            {
+                foreach (var (start, end, price, peak) in DemoPriceTables[court.Name])
+                {
+                    if (court.Slots.Any(s => s.StartTime < end && s.EndTime > start)) continue;
+                    context.TimeSlots.Add(new TimeSlot { CourtId = court.Id, StartTime = start, EndTime = end, Price = price, IsPeakHour = peak });
+                    added++;
+                }
+            }
+            if (added > 0) await context.SaveChangesAsync();
+        }
+
         public static async Task EnsureDemoManagerAsync(ApplicationDbContext context, UserManager<ApplicationUser> userManager)
         {
             if (await userManager.FindByEmailAsync(DemoManagerEmail) != null) return; // đã có: Chủ sân tự quản lý tiếp
@@ -414,8 +459,8 @@ namespace DACN.Data
         {
             if (context.MatchPosts.Any()) return;
 
-            var tomorrow = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
-            var weekend = DateOnly.FromDateTime(DateTime.Today.AddDays(3));
+            var tomorrow = DateOnly.FromDateTime(DACN.Services.VnTime.Today.AddDays(1));
+            var weekend = DateOnly.FromDateTime(DACN.Services.VnTime.Today.AddDays(3));
 
             var post1 = new MatchPost
             {

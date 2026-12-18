@@ -118,7 +118,7 @@
                     {
                         <div class="col-md-4">
                             <label asp-for="MatchDate" class="form-label"></label>
-                            <input asp-for="MatchDate" type="date" class="form-control" value="@Model.MatchDate.ToString("yyyy-MM-dd")" min="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                            <input asp-for="MatchDate" type="date" class="form-control" value="@Model.MatchDate.ToString("yyyy-MM-dd")" min="@DACN.Services.VnTime.Today.ToString("yyyy-MM-dd")" />
                             <span asp-validation-for="MatchDate" class="text-danger small"></span>
                         </div>
                         <div class="col-md-4">

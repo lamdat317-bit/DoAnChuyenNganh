@@ -68,6 +68,41 @@
         </div>
     }
 
+    @if (Model.Profile != null)
+    {
+        <div class="panel mb-4">
+            <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h5 class="panel-title mb-0"><i class="bi bi-stars"></i> Kèo hợp với bạn</h5>
+                <span class="small text-muted">
+                    @if (Model.Profile.HasHistory)
+                    {
+                        <text>Dựa trên lịch sử chơi:
+                        @(Model.Profile.SportName ?? "nhiều môn")@(Model.Profile.CityName == null ? "" : " · " + Model.Profile.CityName)@(Model.Profile.PreferredHour == null ? "" : $" · khoảng {Model.Profile.PreferredHour}h")@(Model.Profile.SkillLevel == MatchSkillLevel.All ? "" : " · " + Skill(Model.Profile.SkillLevel))</text>
+                    }
+                    else
+                    {
+                        <text>Bạn chưa có lịch sử chơi: đang gợi ý kèo sắp diễn ra, ưu tiên kèo đã có sân.</text>
+                    }
+                </span>
+            </div>
+            <div class="panel-body">
+                @if (Model.Suggestions.Count == 0)
+                {
+                    <div class="small text-muted">Chưa có kèo nào còn chỗ, không trùng lịch của bạn và hợp với môn / trình độ bạn hay chơi. Thử đăng kèo để người khác tìm tới bạn.</div>
+                }
+                else
+                {
+                    <div class="row g-4">
+                        @foreach (var post in Model.Suggestions)
+                        {
+                            <partial name="_MatchCard" model="post" />
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
     <form method="get" asp-action="Index" class="filter-bar mb-4">
         <div class="row g-2 align-items-end">
             @* Màn hình rộng: ô từ khóa co giãn lấp phần còn lại, cột nút vừa đủ 2 nút (Lọc + Xóa) để không tràn ra ngoài khung *@
@@ -80,7 +115,7 @@
             </div>
             <div class="col-lg-2 col-md-6">
                 <label class="form-label small">Ngày đá</label>
-                <input type="date" name="date" value="@Model.SelectedDate?.ToString("yyyy-MM-dd")" min="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" />
+                <input type="date" name="date" value="@Model.SelectedDate?.ToString("yyyy-MM-dd")" min="@DACN.Services.VnTime.Today.ToString("yyyy-MM-dd")" class="form-control" />
             </div>
             <div class="col-lg-2 col-md-6">
                 <label class="form-label small">Môn</label>
@@ -133,83 +168,7 @@
         <div class="row g-4">
             @foreach (var post in Model.Posts)
             {
-                var isTeam = post.PostType == MatchPostType.FindTeammates;
-                <div class="col-md-6 col-xl-4">
-                    <div class="card match-card card-hover @(isTeam ? "" : "opponent")">
-                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                            <div class="d-flex flex-wrap gap-1">
-                                <span class="badge-soft neutral"><i class="@(post.SportIconCss ?? "bi bi-activity")"></i> @post.SportName</span>
-                                <span class="badge-soft @(isTeam ? "success" : "accent")">@(isTeam ? "Tìm đồng đội" : "Tìm đối")</span>
-                            </div>
-                            @if (post.Status == MatchPostStatus.Full)
-                            {
-                                <span class="badge-soft neutral"><i class="bi bi-lock"></i> @(isTeam ? "Đã đủ" : "Đã chốt")</span>
-                            }
-                        </div>
-                        <div class="title mb-2"><a asp-action="Detail" asp-route-id="@post.Id">@post.Title</a></div>
-                        @if (post.IsOpponentSearch)
-                        {
-                            <div class="vs-line mb-2">
-                                <span class="name">@post.HostTeamName</span>
-                                <span class="vs">VS</span>
-                                @if (post.OpponentTeamName != null)
-                                {
-                                    <span class="name">@post.OpponentTeamName</span>
-                                }
-                                else
-                                {
-                                    <span class="tbd">chờ đối</span>
-                                }
-                            </div>
-                        }
-                        <div class="match-meta mb-3">
-                            <span class="text-truncate"><i class="bi bi-geo-alt"></i> <strong class="text-ink">@post.VenueName</strong>@(string.IsNullOrEmpty(post.VenueAddress) ? "" : " · " + post.VenueAddress)</span>
-                            <span><i class="bi bi-calendar3"></i> @post.MatchDate.ToString("ddd dd/MM", vi) · @DACN.Services.BookingRules.Hm(post.StartTime)–@DACN.Services.BookingRules.Hm(post.EndTime)</span>
-                            <span><i class="bi bi-award"></i> @Skill(post.SkillLevel)</span>
-                        </div>
-                        <div class="mt-auto">
-                            @if (post.IsOpponentSearch)
-                            {
-                                <div class="d-flex justify-content-between align-items-center small mb-3">
-                                    <span class="badge-soft neutral"><i class="bi bi-people"></i> @DACN.Services.MatchTeams.Format(post.CurrentSlots, post.OpponentSize)</span>
-                                    @if (post.OpponentTeamName != null)
-                                    {
-                                        <span class="fw-semibold text-success"><i class="bi bi-shield-check"></i> Đã có đối</span>
-                                    }
-                                    else if (post.PendingTeamCount > 0)
-                                    {
-                                        <span class="fw-semibold text-accent">@post.PendingTeamCount đội đang hỏi</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="fw-semibold text-accent">Đang chờ đối</span>
-                                    }
-                                </div>
-                            }
-                            else
-                            {
-                                <div class="d-flex justify-content-between small mb-1">
-                                    <span class="text-muted">Đội hình @post.CurrentSlots/@post.TotalSlots</span>
-                                    <span class="fw-semibold @(post.MissingSlots > 0 ? "text-accent" : "text-success")">@(post.MissingSlots > 0 ? $"Cần thêm {post.MissingSlots}" : "Đã đủ người")</span>
-                                </div>
-                                <div class="slot-progress mb-3"><div style="width:@post.ProgressPercent%"></div></div>
-                            }
-                            <div class="d-flex justify-content-between align-items-center pt-2 border-top">
-                                <div class="price" style="font-size:1.05rem;">
-                                    @if (post.CostPerPerson > 0)
-                                    {
-                                        @post.CostPerPerson.ToString("N0")<text>đ</text><small>/người</small>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-success">Miễn phí</span>
-                                    }
-                                </div>
-                                <a asp-action="Detail" asp-route-id="@post.Id" class="btn btn-soft btn-sm">@(post.IsOpponentSearch ? "Xem & nhận kèo" : "Xem & tham gia") <i class="bi bi-arrow-right"></i></a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <partial name="_MatchCard" model="post" />
             }
         </div>
     }

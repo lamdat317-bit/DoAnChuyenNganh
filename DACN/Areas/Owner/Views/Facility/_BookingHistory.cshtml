@@ -5,8 +5,8 @@
     var booking = (DACN.Models.Booking)ViewBag.Booking;
     string Icon(BookingLogAction a) => a switch
     {
-        BookingLogAction.CashCollected or BookingLogAction.TransferVerified => "bi-cash-stack text-success",
-        BookingLogAction.CancelledByCustomer or BookingLogAction.CancelledByStaff or BookingLogAction.TransferRejected => "bi-x-circle text-danger",
+        BookingLogAction.CashCollected => "bi-cash-stack text-success",
+        BookingLogAction.CancelledByCustomer or BookingLogAction.CancelledByStaff => "bi-x-circle text-danger",
         BookingLogAction.Refunded => "bi-arrow-counterclockwise text-warning",
         BookingLogAction.NoShow => "bi-person-x text-danger",
         BookingLogAction.CheckedIn => "bi-person-check text-success",
@@ -24,7 +24,7 @@
             <i class="bi @Icon(log.Action) fs-5"></i>
             <div class="flex-grow-1 min-w-0">
                 <div class="fw-semibold text-ink">@BookingAudit.Label(log.Action)</div>
-                <div class="small text-muted">@log.ActorName · @log.CreatedAt.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</div>
+                <div class="small text-muted">@log.ActorName · @DACN.Services.VnTime.FromUtc(log.CreatedAt).ToString("HH:mm dd/MM/yyyy")</div>
                 @if (!string.IsNullOrEmpty(log.Note))
                 {
                     <div class="small">@log.Note</div>
@@ -39,10 +39,10 @@
             <i class="bi bi-calendar-plus fs-5"></i>
             <div>
                 <div class="fw-semibold text-ink">@(booking.IsCounterBooking ? "Đơn được tạo tại quầy" : "Khách đặt online")</div>
-                <div class="small text-muted">@(booking.CustomerName ?? "Khách") · @booking.CreatedAt.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</div>
+                <div class="small text-muted">@(booking.CustomerName ?? "Khách") · @DACN.Services.VnTime.FromUtc(booking.CreatedAt).ToString("HH:mm dd/MM/yyyy")</div>
                 @if (booking.PaidAt != null)
                 {
-                    <div class="small">Thanh toán lúc @booking.PaidAt.Value.ToLocalTime().ToString("HH:mm dd/MM/yyyy") · @(booking.PaymentMethod ?? "—")</div>
+                    <div class="small">Thanh toán lúc @DACN.Services.VnTime.FromUtc(booking.PaidAt.Value).ToString("HH:mm dd/MM/yyyy") · @(booking.PaymentMethod ?? "—")</div>
                 }
             </div>
         </li>

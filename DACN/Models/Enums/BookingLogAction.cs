@@ -6,8 +6,7 @@ namespace DACN.Models.Enums
         CounterCreated = 1,       // Tạo đơn tại quầy
         Confirmed = 2,            // Xác nhận đơn
         CashCollected = 3,        // Thu tiền mặt tại quầy
-        TransferVerified = 4,     // Xác nhận đã nhận chuyển khoản
-        TransferRejected = 5,     // Từ chối biên lai chuyển khoản
+        // 4, 5: bỏ cùng luồng biên lai chuyển khoản (xác nhận / từ chối); không dùng lại hai số này
         Completed = 6,            // Đánh dấu hoàn thành
         CheckedIn = 7,            // Soát vé
         NoShow = 8,               // Khách không đến

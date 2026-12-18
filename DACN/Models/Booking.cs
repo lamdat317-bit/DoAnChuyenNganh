@@ -73,10 +73,6 @@ namespace DACN.Models
         [StringLength(50)]
         public string? PaymentMethod { get; set; }
 
-        [Display(Name = "Ảnh minh chứng chuyển khoản")]
-        [Column(TypeName = "nvarchar(max)")]
-        public string? PaymentProofImage { get; set; }
-
         [Display(Name = "Mã giao dịch")]
         [StringLength(100)]
         public string? PaymentTransactionRef { get; set; }
@@ -136,7 +132,7 @@ namespace DACN.Models
         public DateTime? NoShowAt { get; set; }
 
         /// <summary>
-        /// Đơn chủ sân / Admin đặt hộ khách tại quầy. CustomerId lúc này là tài khoản người nhập đơn,
+        /// Đơn Chủ sân / Quản lý sân đặt hộ khách tại quầy. CustomerId lúc này là tài khoản người nhập đơn,
         /// nên đơn không hiện trong "Lịch đặt của tôi" của họ và không dùng để đánh giá sân.
         /// </summary>
         public bool IsCounterBooking { get; set; }

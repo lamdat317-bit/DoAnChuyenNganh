@@ -60,7 +60,7 @@ namespace DACN.Services.Assistant
             _clock = clock;
         }
 
-        private DateTime LocalNow => _clock.GetLocalNow().DateTime;
+        private DateTime LocalNow => VnTime.NowFrom(_clock);
         private DateOnly Today => DateOnly.FromDateTime(LocalNow);
 
         // ============================ Dữ liệu & thực thể ============================
@@ -124,7 +124,6 @@ namespace DACN.Services.Assistant
             return facilities.Select(f =>
             {
                 var prices = f.Courts.Where(c => c.IsActive).SelectMany(c => c.TimeSlots).Select(t => t.Price).ToList();
-                if (prices.Count == 0) prices.Add(BookingRules.DefaultPricePerHour);
                 var name = AssistantNlu.Fold(f.Name);
                 var placeTokens = (AssistantNlu.Fold(f.DistrictName ?? "") + " " + AssistantNlu.Fold(f.City?.Name ?? ""))
                     .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
@@ -135,8 +134,8 @@ namespace DACN.Services.Assistant
                     FoldedName = name,
                     Distinctive = name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                         .Where(t => t.Length >= 2 && !GenericTokens.Contains(t) && !placeTokens.Contains(t)).ToHashSet(),
-                    MinPrice = prices.Min(),
-                    MaxPrice = prices.Max(),
+                    MinPrice = prices.Count > 0 ? prices.Min() : 0, // 0 = chưa có bảng giá
+                    MaxPrice = prices.Count > 0 ? prices.Max() : 0,
                     Rating = r?.Avg ?? 0,
                     ReviewCount = r?.Count ?? 0
                 };
@@ -222,7 +221,7 @@ namespace DACN.Services.Assistant
             .Where(f => e.Sport == null || f.F.SportTypeId == e.Sport.Id)
             .Where(f => e.City == null || f.F.CityId == e.City.Id)
             .Where(f => e.District == null || f.F.DistrictName == e.District)
-            .Where(f => e.PriceLimit == null || f.MinPrice <= e.PriceLimit);
+            .Where(f => e.PriceLimit == null || (f.MinPrice > 0 && f.MinPrice <= e.PriceLimit));
 
         // ============================ Điều phối ============================
 
@@ -321,7 +320,9 @@ namespace DACN.Services.Assistant
                 var free = courts.Where(c => !booked.Any(b => shared.SameGround(b.CourtId, c.Id) && b.StartTime < end && b.EndTime > start)
                                              && BookingRules.FindMaintenance(maintenances.Where(m => shared.SameGround(m.CourtId, c.Id)), date, start, end) == null).ToList();
                 var peak = courts.SelectMany(c => c.TimeSlots).Any(s => s.IsPeakHour && s.StartTime < end && s.EndTime > start);
-                decimal price = free.Count > 0 ? free.Min(c => BookingRules.CalculatePrice(c.TimeSlots, start, end)) : 0;
+                // Chỉ tính các sân đã có giá cho khung này (sân chưa có giá thì không đặt được)
+                free = free.Where(c => BookingRules.CalculatePrice(c.TimeSlots, start, end) != null).ToList();
+                decimal price = free.Count > 0 ? free.Min(c => BookingRules.CalculatePrice(c.TimeSlots, start, end)!.Value) : 0;
                 result.Add(new FreeBlock(start, end, free.Count, courts.Count, price, free.FirstOrDefault()?.Id ?? 0, peak));
             }
             return result;
@@ -448,7 +449,7 @@ namespace DACN.Services.Assistant
             var court = courts.OrderByDescending(c => c.TimeSlots.Count).FirstOrDefault();
             string table;
             if (court == null || court.TimeSlots.Count == 0)
-                table = $"• Cả ngày: {Money.Vnd(BookingRules.DefaultPricePerHour)}/giờ";
+                table = "• Sân chưa có bảng giá, tạm thời chưa nhận đặt online.";
             else
                 table = string.Join("\n", court.TimeSlots.OrderBy(s => s.StartTime)
                     .Select(s => $"• {BookingRules.Hm(s.StartTime)}–{BookingRules.Hm(s.EndTime)}: {Money.Vnd(s.Price)}/giờ{(s.IsPeakHour ? " 🔥 giờ vàng" : "")}"));
@@ -458,7 +459,9 @@ namespace DACN.Services.Assistant
             if (e.Time is { } w && court != null)
             {
                 var price = BookingRules.CalculatePrice(court.TimeSlots, w.From, w.To);
-                example = $"\n\n🧮 Khung {BookingRules.Hm(w.From)}–{BookingRules.Hm(w.To)}: **{Money.Vnd(price)}**";
+                example = price is { } p
+                    ? $"\n\n🧮 Khung {BookingRules.Hm(w.From)}–{BookingRules.Hm(w.To)}: **{Money.Vnd(p)}**"
+                    : $"\n\n🧮 Khung {BookingRules.Hm(w.From)}–{BookingRules.Hm(w.To)} chưa có giá nên chưa đặt được.";
             }
             var services = fi.F.Services.Where(s => s.IsActive).Take(3).ToList();
 
@@ -474,7 +477,7 @@ namespace DACN.Services.Assistant
         }
 
         private static string PriceRange(FacilityInfo f) =>
-            f.MinPrice == f.MaxPrice ? Money.Vnd(f.MinPrice) : $"{Money.Vnd(f.MinPrice)} – {Money.Vnd(f.MaxPrice)}";
+            f.MinPrice <= 0 ? "chưa có bảng giá" : f.MinPrice == f.MaxPrice ? Money.Vnd(f.MinPrice) : $"{Money.Vnd(f.MinPrice)} – {Money.Vnd(f.MaxPrice)}";
 
         // ============================ Tìm sân ============================
 
@@ -720,7 +723,7 @@ namespace DACN.Services.Assistant
             {
                 Reply = $"💳 **Ví DatSan247 của bạn**\n• Số tài khoản: {acc.AccountNo}\n• Số dư: **{Money.Vnd(acc.Balance)}**" +
                         (recent.Count == 0 ? "\n\nChưa có giao dịch nào." : "\n\nGiao dịch gần đây:\n" + string.Join("\n", recent.Select(x =>
-                            $"• {x.CreatedAt.ToLocalTime():dd/MM HH:mm} · {Money.TypeBadge(x.Type).Label} · {(x.ToAccountId == acc.Id ? "+" : "−")}{Money.Vnd(x.Amount)}"))) +
+                            $"• {VnTime.FromUtc(x.CreatedAt):dd/MM HH:mm} · {Money.TypeBadge(x.Type).Label} · {(x.ToAccountId == acc.Id ? "+" : "−")}{Money.Vnd(x.Amount)}"))) +
                         (wantsDeposit ? $"\n\n➕ Nạp tiền tại trang Internet Banking, mỗi lần từ {Money.Vnd(PaymentPolicy.MinDeposit)} đến {Money.Vnd(PaymentPolicy.MaxDeposit)}." : ""),
                 ActionUrl = "/Wallet", ActionText = wantsDeposit ? "Nạp tiền vào ví" : "Mở Internet Banking",
                 QuickSuggestions = new List<string> { "Đơn của tôi", "Cách thanh toán", "Chính sách hoàn tiền" },

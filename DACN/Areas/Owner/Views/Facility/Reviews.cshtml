@@ -76,7 +76,7 @@
                                             <span class="fw-semibold text-ink">@(r.Customer?.FullName ?? "Khách hàng")</span>
                                             <span class="small text-muted ms-2">@r.Facility?.Name · @r.Booking?.Court?.Name · #BK-@r.BookingId</span>
                                         </div>
-                                        <span class="small text-muted">@r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                        <span class="small text-muted">@DACN.Services.VnTime.FromUtc(r.CreatedAt).ToString("dd/MM/yyyy HH:mm")</span>
                                     </div>
                                     <div class="small my-1"><partial name="_Stars" model="(double)r.Rating" /></div>
                                     @if (!string.IsNullOrWhiteSpace(r.Comment))
@@ -85,7 +85,7 @@
                                     }
                                     <div class="small mb-2">
                                         <span class="badge-soft danger"><i class="bi bi-trash"></i> Đã gỡ</span>
-                                        <span class="text-muted ms-1">bởi <strong>@remover</strong> lúc @r.DeletedAt!.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                        <span class="text-muted ms-1">bởi <strong>@remover</strong> lúc @DACN.Services.VnTime.FromUtc(r.DeletedAt!.Value).ToString("dd/MM/yyyy HH:mm")</span>
                                         @if (!string.IsNullOrWhiteSpace(r.DeleteReason))
                                         {
                                             <span class="text-muted"> · Lý do: @r.DeleteReason</span>
@@ -130,7 +130,7 @@
                                         <span class="fw-semibold text-ink">@(r.Customer?.FullName ?? "Khách hàng")</span>
                                         <span class="small text-muted ms-2">@r.Facility?.Name · @r.Booking?.Court?.Name · #BK-@r.BookingId</span>
                                     </div>
-                                    <span class="small text-muted">@r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                    <span class="small text-muted">@DACN.Services.VnTime.FromUtc(r.CreatedAt).ToString("dd/MM/yyyy HH:mm")</span>
                                 </div>
                                 <div class="small my-1"><partial name="_Stars" model="(double)r.Rating" /></div>
                                 @if (!string.IsNullOrWhiteSpace(r.Comment))

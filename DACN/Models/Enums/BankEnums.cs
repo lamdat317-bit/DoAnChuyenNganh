@@ -3,7 +3,7 @@ namespace DACN.Models.Enums
     /// <summary>Chủ sở hữu tài khoản ngân hàng ảo.</summary>
     public enum BankOwnerType
     {
-        User = 1,        // Khách hàng / Admin
+        User = 1,        // Người dùng (khách hàng, Chủ sân)
         System = 2,      // Tài khoản của nền tảng DatSan247
         CourtOwner = 3   // Chủ sân: nhận tiền khách thanh toán, hoàn tiền khi hủy
     }

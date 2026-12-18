@@ -8,8 +8,8 @@
     string When(DateTime? utc)
     {
         if (utc == null) return "";
-        var l = utc.Value.ToLocalTime();
-        return l.Date == DateTime.Today ? l.ToString("HH:mm") : l.ToString("dd/MM");
+        var l = DACN.Services.VnTime.FromUtc(utc.Value);
+        return l.Date == DACN.Services.VnTime.Today ? l.ToString("HH:mm") : l.ToString("dd/MM");
     }
     string? lastDay = null;
     var lastMineId = Model.Messages.Where(m => m.SenderId == Model.MeId).Select(m => m.Id).DefaultIfEmpty(0).Max();
@@ -101,12 +101,12 @@
                     }
                     @foreach (var m in Model.Messages)
                     {
-                        var local = m.CreatedAt.ToLocalTime();
+                        var local = DACN.Services.VnTime.FromUtc(m.CreatedAt);
                         var day = local.ToString("dd/MM/yyyy");
                         if (day != lastDay)
                         {
                             lastDay = day;
-                            <div class="chat-day" data-day="@day">@(local.Date == DateTime.Today ? "Hôm nay" : day)</div>
+                            <div class="chat-day" data-day="@day">@(local.Date == DACN.Services.VnTime.Today ? "Hôm nay" : day)</div>
                         }
                         var mine = m.SenderId == Model.MeId;
                         <div class="chat-msg @(mine ? "mine" : "")" data-id="@m.Id">

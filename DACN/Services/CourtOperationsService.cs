@@ -96,7 +96,7 @@ namespace DACN.Services
                 return BookingResult.Failure($"Đơn #BK-{bookingId} đã bị hủy nên không thể chuyển sân.");
             if (booking.Status == BookingStatus.Completed)
                 return BookingResult.Failure($"Đơn #BK-{bookingId} đã hoàn thành nên không thể chuyển sân.");
-            if (BookingRules.EndsAt(booking) <= DateTime.Now)
+            if (BookingRules.EndsAt(booking) <= VnTime.Now)
                 return BookingResult.Failure($"Đơn #BK-{bookingId} đã qua giờ chơi nên không thể chuyển sân.");
             if (!BookingRules.IsActiveNow(booking, DateTime.UtcNow))
                 return BookingResult.Failure($"Đơn #BK-{bookingId} đã hết hạn giữ chỗ nên không thể chuyển sân.");
@@ -112,10 +112,15 @@ namespace DACN.Services
             var oldCourt = booking.Court;
             var when = $"{booking.BookingDate:dd/MM/yyyy} {BookingRules.Hm(booking.StartTime)}–{BookingRules.Hm(booking.EndTime)}";
 
+            // Quy tắc giá khi chuyển sân: giữ nguyên số tiền khách đã trả / đã chốt. Chuyển sân là quyết định của chủ sân
+            // (sân hỏng, bảo trì, xếp lại lịch) nên khách không phải trả thêm, cũng không phát sinh hoàn tiền chênh lệch.
             var matchPlayers = new List<(int PostId, string Title, string UserId)>();
             await using var transaction = await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
+                // Cùng khóa với lúc đặt sân: không để một khách đặt mới chen vào sân đích trong lúc đang chuyển
+                await AppLock.AcquireAsync(_unitOfWork.Context, AppLock.BookingDay(target.FacilityId, booking.BookingDate));
+
                 var overlap = await _unitOfWork.Bookings.FindOverlappingBookingAsync(target.Id, booking.BookingDate, booking.StartTime, booking.EndTime, excludeBookingId: booking.Id);
                 if (overlap != null)
                 {
@@ -130,7 +135,7 @@ namespace DACN.Services
                     return BookingResult.Failure($"{target.Name} có lịch bảo trì {BookingRules.MaintenanceText(maintenance)}.");
                 }
 
-                var note = $"Chuyển từ {oldCourt.Name} sang {target.Name} lúc {DateTime.Now:dd/MM HH:mm}"
+                var note = $"Chuyển từ {oldCourt.Name} sang {target.Name} lúc {VnTime.Now:dd/MM HH:mm}"
                            + (string.IsNullOrWhiteSpace(reason) ? "" : $" · {reason.Trim()}");
                 booking.Court = target;
                 booking.CourtId = target.Id;
@@ -246,7 +251,7 @@ namespace DACN.Services
             var conflicts = new List<(Booking A, Booking B)>();
             if (ids.Count > 0)
             {
-                var bookings = await GetAffectedBookingsAsync(courtId, DateTime.Now, DateTime.Now.AddYears(1), includeShared: true);
+                var bookings = await GetAffectedBookingsAsync(courtId, VnTime.Now, VnTime.Now.AddYears(1), includeShared: true);
                 foreach (var a in bookings.Where(b => b.CourtId == courtId))
                     conflicts.AddRange(bookings
                         .Where(b => b.CourtId != courtId && b.BookingDate == a.BookingDate && b.StartTime < a.EndTime && a.StartTime < b.EndTime)
@@ -283,7 +288,7 @@ namespace DACN.Services
                 .OrderBy(b => b.BookingDate).ThenBy(b => b.StartTime)
                 .ToListAsync();
 
-            var now = DateTime.Now;
+            var now = VnTime.Now;
             return candidates
                 .Where(b => BookingRules.At(b.BookingDate, b.StartTime) < to && BookingRules.At(b.BookingDate, b.EndTime) > from)
                 .Where(b => BookingRules.EndsAt(b) > now)
@@ -294,7 +299,7 @@ namespace DACN.Services
         {
             if (endAt <= startAt)
                 return MaintenanceResult.Fail("Thời gian kết thúc bảo trì phải sau thời gian bắt đầu.");
-            if (endAt <= DateTime.Now)
+            if (endAt <= VnTime.Now)
                 return MaintenanceResult.Fail("Thời gian kết thúc bảo trì đã qua.");
             if ((endAt - startAt).TotalDays > MaxMaintenanceDays)
                 return MaintenanceResult.Fail($"Một lịch bảo trì dài tối đa {MaxMaintenanceDays} ngày. Nếu sân ngưng lâu hơn, hãy dùng nút Tạm ngưng sân.");
@@ -373,7 +378,7 @@ namespace DACN.Services
             for (var e = ex; e != null; e = e.InnerException)
             {
                 if (e is DbUpdateConcurrencyException) return true;
-                if (e is SqlException sql && sql.Number == 1205) return true;
+                if (e is SqlException sql && sql.Number is 1205 or 50001) return true; // deadlock hoặc hết giờ chờ khóa AppLock
             }
             return false;
         }

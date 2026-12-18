@@ -15,7 +15,7 @@
         <div class="border-bottom pb-3 mb-4">
             <span class="badge bg-success-subtle text-success px-3 py-1 rounded-pill fw-bold text-uppercase mb-2">Quy định & Bảo mật</span>
             <h2 class="fw-bold text-dark mb-1">Chính Sách Hoạt Động & Điều Khoản Dịch Vụ</h2>
-            <p class="text-muted small mb-0">Cập nhật lần cuối: Tháng @DateTime.Now.Month/@DateTime.Now.Year • Áp dụng cho toàn bộ người chơi và đối tác chủ sân</p>
+            <p class="text-muted small mb-0">Cập nhật lần cuối: Tháng @DACN.Services.VnTime.Now.Month/@DACN.Services.VnTime.Now.Year • Áp dụng cho toàn bộ khách hàng đặt sân và tham gia ghép đội</p>
         </div>
 
         <div class="mb-4">
@@ -23,7 +23,7 @@
                 <i class="bi bi-shield-check text-primary"></i> 1. Cơ Chế Giữ Chỗ & Chống Trùng Lịch
             </h5>
             <p class="text-secondary small" style="line-height: 1.8;">
-                Mỗi khung giờ chỉ được giữ cho đúng một người tại một thời điểm. Khi bạn đặt sân, hệ thống sẽ tạm giữ chỗ ngay lập tức trong vòng <strong>5 phút</strong> để bạn thanh toán. Bất kỳ người chơi nào khác truy cập cùng khung giờ đó sẽ nhận được cảnh báo slot đang được giữ chỗ, đảm bảo không bao giờ xảy ra tình trạng trùng lịch (Double Booking). Quá 5 phút nếu chưa thanh toán, hệ thống sẽ tự động hủy đơn giữ chỗ để nhường cho người khác.
+                Mỗi khung giờ chỉ được giữ cho đúng một người tại một thời điểm. Khi bạn đặt sân, hệ thống giữ chỗ ngay trong <strong>@DACN.Services.BookingRules.HoldMinutes phút</strong> để bạn thanh toán; người khác xem cùng khung giờ sẽ thấy ô đó đã có người giữ, nên không xảy ra trùng lịch (kể cả khi nhiều người bấm đặt cùng lúc). Quá @DACN.Services.BookingRules.HoldMinutes phút chưa thanh toán thì đơn tự hủy và khung giờ mở lại cho người khác. Sân ghép (vd sân 7 ghép từ 2 sân 5) có đơn thì các sân dùng chung mặt sân cũng khóa cùng giờ.
             </p>
         </div>
 
@@ -32,7 +32,7 @@
                 <i class="bi bi-wallet2 text-success"></i> 2. Quy Định Thanh Toán & Xuất Vé Điện Tử
             </h5>
             <p class="text-secondary small" style="line-height: 1.8;">
-                Người chơi thực hiện thanh toán trực tuyến qua mã <strong>VietQR NAPAS 24/7</strong> (tự động nhận diện hóa đơn và quét mã từ mọi ngân hàng) và đính kèm ảnh minh chứng chuyển khoản. Để đảm bảo giữ chỗ chắc chắn và chống bùng sân, hệ thống không áp dụng hình thức trả tiền mặt sau. Sau khi xác nhận giữ chỗ thành công, hệ thống xuất mã <strong>Stadium Pass (Vé điện tử)</strong> chứa mã QR để bạn xuất trình tại cổng vào sân.
+                Đơn đặt online được thanh toán bằng <strong>ví DatSan247</strong>; nạp tiền vào ví qua cổng <strong>VNPay</strong> (bản đồ án dùng môi trường thử nghiệm sandbox, không mất tiền thật). Mỗi đơn chỉ bị trừ tiền một lần dù bấm thanh toán nhiều lần. Tới giờ chơi mà chưa thanh toán online thì trả tại quầy. Thanh toán xong, hệ thống gửi <strong>vé điện tử</strong> có mã QR để nhân viên soát vé tại sân. Thành viên hạng Bạc / Vàng được giảm 5% / 10% tiền sân; hạng tính theo tiền của các đơn đã kết thúc trong 12 tháng gần nhất.
             </p>
         </div>
 
@@ -44,7 +44,7 @@
                 <li>Khách hàng tự hủy đặt sân bất cứ lúc nào trước giờ thi đấu tại mục "Lịch đặt của tôi".</li>
                 <li>@DACN.Services.BookingRules.RefundPolicyText Tiền hoàn được cộng ngay vào ví DatSan247.</li>
                 <li>Chủ sân hủy đơn vì bất kỳ lý do gì: khách được hoàn <strong>100%</strong>.</li>
-                <li>Trường hợp thời tiết bất khả kháng (mưa bão ngập sân ngoài trời), ban quản lý cụm sân sẽ liên hệ hỗ trợ dời lịch sang ngày khác hoặc hoàn tiền cọc.</li>
+                <li>Trường hợp thời tiết bất khả kháng (mưa bão ngập sân ngoài trời), sân sẽ chuyển bạn sang sân khác cùng giờ hoặc hủy đơn và hoàn 100% vào ví.</li>
             </ul>
         </div>
 

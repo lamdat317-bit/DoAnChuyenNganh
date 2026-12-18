@@ -150,7 +150,7 @@ namespace DACN.Data
             var reviewerEmails = DbInitializer.OtherDemoCustomerEmails.Append(DbInitializer.DemoCustomerEmail).ToArray();
             var reviewers = await context.Users.Where(u => u.Email != null && reviewerEmails.Contains(u.Email)).ToListAsync();
 
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(DACN.Services.VnTime.Today);
             int added = 0, seq = 0;
 
             foreach (var spec in todo)
@@ -241,9 +241,9 @@ namespace DACN.Data
                             Status = BookingStatus.Completed,
                             PaymentStatus = PaymentStatus.Paid,
                             PaymentMethod = "VietQR",
-                            PaidAt = date.ToDateTime(TimeOnly.MinValue).AddDays(-1).ToUniversalTime(),
+                            PaidAt = DACN.Services.VnTime.ToUtc(date.ToDateTime(TimeOnly.MinValue).AddDays(-1)),
                             PaymentNote = "Dữ liệu mẫu",
-                            CreatedAt = date.ToDateTime(TimeOnly.MinValue).AddDays(-1).ToUniversalTime()
+                            CreatedAt = DACN.Services.VnTime.ToUtc(date.ToDateTime(TimeOnly.MinValue).AddDays(-1))
                         };
                         context.Bookings.Add(booking);
                         await context.SaveChangesAsync();
@@ -257,7 +257,7 @@ namespace DACN.Data
                             Rating = rating,
                             Comment = comments[(seq + r) % comments.Length],
                             OwnerReply = rating <= 3 ? "Cảm ơn bạn đã góp ý, sân sẽ khắc phục sớm!" : null,
-                            CreatedAt = date.ToDateTime(TimeOnly.FromTimeSpan(end)).AddHours(2).ToUniversalTime()
+                            CreatedAt = DACN.Services.VnTime.ToUtc(date.ToDateTime(TimeOnly.FromTimeSpan(end)).AddHours(2))
                         });
                     }
                     await context.SaveChangesAsync();

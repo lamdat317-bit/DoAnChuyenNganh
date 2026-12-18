@@ -127,7 +127,7 @@ namespace DACN.Services
     }
 
     /// <summary>
-    /// Lưu cấu hình SMTP do Admin nhập trên web vào file <c>smtp.local.json</c> cạnh appsettings.json.
+    /// Lưu cấu hình SMTP do Chủ sân nhập trên web vào file <c>smtp.local.json</c> cạnh appsettings.json.
     /// File này nằm trong .gitignore nên mật khẩu không bị đẩy lên GitHub; Program.cs nạp nó sau cùng nên ghi đè appsettings.json.
     /// </summary>
     public class SmtpSettingsStore

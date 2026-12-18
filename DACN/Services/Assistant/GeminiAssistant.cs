@@ -219,7 +219,7 @@ namespace DACN.Services.Assistant
 
         private string SystemPrompt()
         {
-            var now = _clock.GetLocalNow().DateTime;
+            var now = VnTime.NowFrom(_clock);
             return $"""
                 Bạn là trợ lý ảo của DatSan247, website đặt sân thể thao (bóng đá mini, cầu lông, tennis, pickleball) tại Việt Nam.
                 Bây giờ là {now.ToString("HH:mm", Vi)}, {now.ToString("dddd dd/MM/yyyy", Vi)}.

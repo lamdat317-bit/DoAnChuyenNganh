@@ -88,7 +88,7 @@ namespace DACN.Controllers
 
             if (result.IsLockedOut)
             {
-                // Admin khóa tài khoản = khóa vô thời hạn; còn lại là tạm khóa do nhập sai mật khẩu nhiều lần
+                // Chủ sân khóa tài khoản = khóa vô thời hạn; còn lại là tạm khóa do nhập sai mật khẩu nhiều lần
                 var lockoutEnd = await _userManager.GetLockoutEndDateAsync(user);
                 var minutesLeft = lockoutEnd.HasValue ? (int)Math.Ceiling((lockoutEnd.Value - DateTimeOffset.UtcNow).TotalMinutes) : 0;
                 ModelState.AddModelError(string.Empty, lockoutEnd.HasValue && lockoutEnd.Value > DateTimeOffset.UtcNow.AddDays(1)
@@ -256,7 +256,7 @@ namespace DACN.Controllers
             }
 
             await _userManager.UpdateSecurityStampAsync(user!);
-            // Đã đổi mật khẩu qua email: gỡ tạm khóa do nhập sai (khóa vô thời hạn của Admin thì giữ nguyên)
+            // Đã đổi mật khẩu qua email: gỡ tạm khóa do nhập sai (khóa vô thời hạn do Chủ sân đặt thì giữ nguyên)
             await _userManager.ResetAccessFailedCountAsync(user!);
             var lockoutEnd = await _userManager.GetLockoutEndDateAsync(user!);
             if (lockoutEnd.HasValue && lockoutEnd.Value <= DateTimeOffset.UtcNow.AddDays(1))
@@ -295,9 +295,8 @@ namespace DACN.Controllers
 
             var reviewsCount = await _unitOfWork.Reviews.Query().CountAsync(r => r.CustomerId == userId);
 
-            decimal totalSpent = bookings
-                .Where(b => b.PaymentStatus == PaymentStatus.Paid && b.Status != BookingStatus.Cancelled)
-                .Sum(b => b.TotalAmount);
+            // Tiền khách đã thực trả: đơn đã thanh toán còn hiệu lực + phần không được hoàn của đơn đã hủy
+            decimal totalSpent = bookings.Where(b => !b.IsCounterBooking).Sum(DACN.Services.BookingRules.RevenueOf);
 
             var vm = new ProfileViewModel
             {

@@ -5,7 +5,7 @@ namespace DACN.Models
 {
     /// <summary>
     /// Nhật ký email hệ thống gửi đi (quên mật khẩu, nhắc lịch...). Nếu chưa cấu hình SMTP,
-    /// email vẫn được lưu ở đây với trạng thái "chưa gửi" để Admin / người chấm có thể xem.
+    /// email vẫn được lưu ở đây với trạng thái "chưa gửi" để Chủ sân / người chấm có thể xem.
     /// </summary>
     public class EmailMessage
     {

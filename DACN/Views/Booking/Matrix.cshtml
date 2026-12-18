@@ -2,7 +2,7 @@
 @using DACN.Models.DTOs
 @{
     ViewData["Title"] = $"Đặt sân · {Model.FacilityName}";
-    var today = DateOnly.FromDateTime(DateTime.Today);
+    var today = DateOnly.FromDateTime(DACN.Services.VnTime.Today);
     var vi = new System.Globalization.CultureInfo("vi-VN");
     var isAuth = User.Identity?.IsAuthenticated == true;
     var isFacilityOwner = ViewBag.IsFacilityOwner == true;
@@ -138,6 +138,7 @@
                                             SlotAvailability.Booked => "slot-booked",
                                             SlotAvailability.PendingPayment => "slot-holding",
                                             SlotAvailability.Maintenance => "slot-maintenance",
+                                            SlotAvailability.Unpriced => "slot-maintenance",
                                             _ => "slot-past"
                                         };
                                         var status = slot.Availability switch
@@ -146,6 +147,7 @@
                                             SlotAvailability.Booked => "Đã đặt",
                                             SlotAvailability.PendingPayment => "Đang giữ",
                                             SlotAvailability.Maintenance => "Bảo trì",
+                                            SlotAvailability.Unpriced => "Chưa có giá",
                                             _ => "Đã qua"
                                         };
                                         <div class="matrix-slot-card @cls"
@@ -153,7 +155,7 @@
                                              data-end="@DACN.Services.BookingRules.Hm(slot.EndTime)"
                                              data-price="@slot.Price"
                                              data-available="@isAvailable.ToString().ToLower()"
-                                             title="@(slot.Availability == SlotAvailability.Maintenance ? slot.MaintenanceReason : slot.SharedCourtName != null ? $"{slot.SharedCourtName} dùng chung mặt sân đang có người đặt" : null)"
+                                             title="@(slot.Availability == SlotAvailability.Maintenance ? slot.MaintenanceReason : slot.Availability == SlotAvailability.Unpriced ? "Chủ sân chưa đặt giá cho khung giờ này" : slot.SharedCourtName != null ? $"{slot.SharedCourtName} dùng chung mặt sân đang có người đặt" : null)"
                                              tabindex="@(isAvailable ? "0" : null)" role="@(isAvailable ? "button" : null)">
                                             <div class="slot-time">@slot.TimeLabel</div>
                                             <div class="slot-price">@if (slot.IsPeakHour && isAvailable) {<i class="bi bi-lightning-charge-fill text-warning me-1" title="Giờ cao điểm"></i>}@if (slot.Availability == SlotAvailability.Maintenance) {<i class="bi bi-tools me-1"></i>}@(isAvailable ? $"{slot.Price:N0}đ" : status)</div>

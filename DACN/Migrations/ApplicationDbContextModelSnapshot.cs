@@ -276,9 +276,6 @@ namespace DACN.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<string>("PaymentProofImage")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<int>("PaymentStatus")
                         .HasColumnType("int");
 
@@ -372,32 +369,6 @@ namespace DACN.Migrations
                     b.HasIndex("BookingId", "Id");
 
                     b.ToTable("BookingLogs");
-                });
-
-            modelBuilder.Entity("DACN.Models.BookingPaymentProof", b =>
-                {
-                    b.Property<int>("BookingId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("ContentType")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<byte[]>("Data")
-                        .IsRequired()
-                        .HasColumnType("varbinary(max)");
-
-                    b.Property<string>("OriginalFileName")
-                        .HasMaxLength(255)
-                        .HasColumnType("nvarchar(255)");
-
-                    b.HasKey("BookingId");
-
-                    b.ToTable("BookingPaymentProofs");
                 });
 
             modelBuilder.Entity("DACN.Models.BookingServiceDetail", b =>
@@ -528,39 +499,6 @@ namespace DACN.Migrations
                         {
                             t.HasCheckConstraint("CK_CourtMaintenances_Range", "[EndAt] > [StartAt]");
                         });
-                });
-
-            modelBuilder.Entity("DACN.Models.CustomerProfile", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("ApplicationUserId")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<DateTime>("LastUpdatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int>("TotalBookingsCount")
-                        .HasColumnType("int");
-
-                    b.Property<decimal>("TotalSpentAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
-
-                    b.Property<int>("VipTier")
-                        .HasColumnType("int");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ApplicationUserId")
-                        .IsUnique();
-
-                    b.ToTable("CustomerProfiles");
                 });
 
             modelBuilder.Entity("DACN.Models.DirectMessage", b =>
@@ -1451,17 +1389,6 @@ namespace DACN.Migrations
                     b.Navigation("Booking");
                 });
 
-            modelBuilder.Entity("DACN.Models.BookingPaymentProof", b =>
-                {
-                    b.HasOne("DACN.Models.Booking", "Booking")
-                        .WithOne()
-                        .HasForeignKey("DACN.Models.BookingPaymentProof", "BookingId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Booking");
-                });
-
             modelBuilder.Entity("DACN.Models.BookingServiceDetail", b =>
                 {
                     b.HasOne("DACN.Models.Booking", "Booking")
@@ -1520,17 +1447,6 @@ namespace DACN.Migrations
                         .IsRequired();
 
                     b.Navigation("Court");
-                });
-
-            modelBuilder.Entity("DACN.Models.CustomerProfile", b =>
-                {
-                    b.HasOne("DACN.Models.ApplicationUser", "Customer")
-                        .WithOne("Profile")
-                        .HasForeignKey("DACN.Models.CustomerProfile", "ApplicationUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Customer");
                 });
 
             modelBuilder.Entity("DACN.Models.DirectMessage", b =>
@@ -1832,8 +1748,6 @@ namespace DACN.Migrations
                     b.Navigation("Bookings");
 
                     b.Navigation("Facilities");
-
-                    b.Navigation("Profile");
                 });
 
             modelBuilder.Entity("DACN.Models.Booking", b =>

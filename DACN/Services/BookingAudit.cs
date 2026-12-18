@@ -46,7 +46,7 @@ namespace DACN.Services
             var logs = await db.BookingLogs.AsNoTracking()
                 .Where(l => ids.Contains(l.BookingId)
                             && (l.Action == BookingLogAction.CancelledByCustomer || l.Action == BookingLogAction.CancelledByStaff
-                                || l.Action == BookingLogAction.TransferRejected || l.Action == BookingLogAction.NoShow))
+                                || l.Action == BookingLogAction.NoShow))
                 .Select(l => new { l.Id, l.BookingId, l.Action })
                 .ToListAsync();
             var last = logs.GroupBy(l => l.BookingId).ToDictionary(g => g.Key, g => g.OrderByDescending(l => l.Id).First().Action);
@@ -64,8 +64,6 @@ namespace DACN.Services
             BookingLogAction.CounterCreated => "Tạo đơn tại quầy",
             BookingLogAction.Confirmed => "Xác nhận đơn",
             BookingLogAction.CashCollected => "Thu tiền tại quầy",
-            BookingLogAction.TransferVerified => "Xác nhận chuyển khoản",
-            BookingLogAction.TransferRejected => "Từ chối biên lai",
             BookingLogAction.Completed => "Đánh dấu hoàn thành",
             BookingLogAction.CheckedIn => "Soát vé",
             BookingLogAction.NoShow => "Ghi nhận khách không đến",

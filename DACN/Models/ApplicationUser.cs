@@ -30,6 +30,5 @@ namespace DACN.Models
         // Navigation Properties
         public virtual ICollection<Facility> Facilities { get; set; } = new List<Facility>();
         public virtual ICollection<Booking> Bookings { get; set; } = new List<Booking>();
-        public virtual CustomerProfile? Profile { get; set; }
     }
 }

@@ -45,7 +45,7 @@ namespace DACN.Areas.Admin.Controllers
 
             static bool IsRevenue(Booking b) => BookingRules.RevenueOf(b) > 0;
 
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(VnTime.Today);
             var monthStart = new DateOnly(today.Year, today.Month, 1);
             var nextMonth = monthStart.AddMonths(1); // đơn đặt trước cho tháng sau không tính vào tháng này
             var thisMonth = bookings.Where(b => b.BookingDate >= monthStart && b.BookingDate < nextMonth).ToList();

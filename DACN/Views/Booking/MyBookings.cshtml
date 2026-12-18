@@ -59,14 +59,14 @@
             {
                 var isCancelled = booking.Status == BookingStatus.Cancelled;
                 var isPaid = booking.PaymentStatus == PaymentStatus.Paid;
-                var cancelBlockReason = DACN.Services.BookingRules.GetCustomerCancelBlockReason(booking, DateTime.Now);
-                var refundPercent = DACN.Services.BookingRules.CustomerRefundPercent(booking, DateTime.Now);
+                var cancelBlockReason = DACN.Services.BookingRules.GetCustomerCancelBlockReason(booking, DACN.Services.VnTime.Now);
+                var refundPercent = DACN.Services.BookingRules.CustomerRefundPercent(booking, DACN.Services.VnTime.Now);
                 var isLateForFreeCancel = cancelBlockReason != null && !isCancelled
                                           && booking.Status != BookingStatus.Completed
-                                          && DateTime.Now < DACN.Services.BookingRules.StartsAt(booking);
+                                          && DACN.Services.VnTime.Now < DACN.Services.BookingRules.StartsAt(booking);
                 var endsAt = DACN.Services.BookingRules.EndsAt(booking);
                 // Chỉ hiện nút "Đánh giá" khi đã kết thúc giờ chơi
-                var played = DACN.Services.BookingRules.CanReview(booking, DateTime.Now);
+                var played = DACN.Services.BookingRules.CanReview(booking, DACN.Services.VnTime.Now);
                 var canReview = played && !reviewed.Contains(booking.Id);
                 var facilityName = booking.Court?.Facility?.Name ?? "Cụm sân";
 
@@ -117,17 +117,13 @@
                                 <div class="small text-muted mb-2"><i class="bi bi-bag me-1"></i>@string.Join(", ", booking.ServiceDetails.Select(sd => $"{sd.FacilityService?.Name ?? "Dịch vụ"} ×{sd.Quantity}"))</div>
                             }
 
-                            @if (booking.PaymentStatus == PaymentStatus.AwaitingVerification && !isCancelled)
-                            {
-                                <div class="soft-note violet mb-2"><i class="bi bi-shield-check me-1"></i>Đã gửi biên lai — khung giờ đang được giữ trong lúc chủ sân xác nhận.</div>
-                            }
                             @if (booking.PaymentStatus == PaymentStatus.RefundPending)
                             {
                                 <div class="soft-note warning mb-2"><i class="bi bi-arrow-counterclockwise me-1"></i>Chủ sân sẽ hoàn <strong>@((booking.RefundAmount ?? booking.TotalAmount).ToString("N0"))đ</strong> cho bạn.</div>
                             }
                             else if (booking.PaymentStatus == PaymentStatus.Refunded)
                             {
-                                <div class="small rounded-3 px-2 py-1 mb-2 text-muted" style="background:var(--line-2)"><i class="bi bi-check2-circle me-1"></i>Đã hoàn @((booking.RefundAmount ?? booking.TotalAmount).ToString("N0"))đ@(booking.RefundedAt.HasValue ? $" ngày {booking.RefundedAt.Value.ToLocalTime():dd/MM}" : "")@(string.IsNullOrEmpty(booking.RefundNote) ? "" : $" · {booking.RefundNote}")</div>
+                                <div class="small rounded-3 px-2 py-1 mb-2 text-muted" style="background:var(--line-2)"><i class="bi bi-check2-circle me-1"></i>Đã hoàn @((booking.RefundAmount ?? booking.TotalAmount).ToString("N0"))đ@(booking.RefundedAt.HasValue ? $" ngày {DACN.Services.VnTime.FromUtc(booking.RefundedAt.Value):dd/MM}" : "")@(string.IsNullOrEmpty(booking.RefundNote) ? "" : $" · {booking.RefundNote}")</div>
                             }
                             else if (isCancelled && !string.IsNullOrEmpty(booking.PaymentNote))
                             {
@@ -136,7 +132,7 @@
 
                             <div class="d-flex flex-wrap gap-2 pt-2 mt-1 border-top">
                                 @if (!isCancelled && booking.PaymentStatus == PaymentStatus.Unpaid && booking.Status == BookingStatus.Pending
-                                     && DACN.Services.BookingRules.StartsAt(booking) > DateTime.Now)
+                                     && DACN.Services.BookingRules.StartsAt(booking) > DACN.Services.VnTime.Now)
                                 {
                                     <a asp-action="Checkout" asp-route-bookingId="@booking.Id" class="btn btn-accent btn-sm"><i class="bi bi-credit-card me-1"></i>Thanh toán</a>
                                 }
@@ -145,7 +141,7 @@
                                     <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#reviewModal"
                                             data-booking-id="@booking.Id" data-facility="@facilityName"><i class="bi bi-star me-1"></i>Đánh giá</button>
                                 }
-                                else if (!isCancelled && !reviewed.Contains(booking.Id) && endsAt > DateTime.Now
+                                else if (!isCancelled && !reviewed.Contains(booking.Id) && endsAt > DACN.Services.VnTime.Now
                                          && (booking.Status == BookingStatus.Confirmed || isPaid))
                                 {
                                     <span class="small text-muted align-self-center"><i class="bi bi-hourglass-split me-1"></i>Đánh giá được sau @endsAt.ToString("HH:mm dd/MM")</span>
@@ -155,7 +151,7 @@
                                 {
                                     <a asp-controller="Teamwork" asp-action="Detail" asp-route-id="@postId" class="btn btn-light btn-sm"><i class="bi bi-people-fill me-1"></i>Xem kèo</a>
                                 }
-                                else if (DACN.Services.BookingRules.GetMatchPostBlockReason(booking, DateTime.Now) == null)
+                                else if (DACN.Services.BookingRules.GetMatchPostBlockReason(booking, DACN.Services.VnTime.Now) == null)
                                 {
                                     <a asp-controller="Teamwork" asp-action="Create" asp-route-bookingId="@booking.Id" class="btn btn-light btn-sm"><i class="bi bi-people me-1"></i>Tạo kèo</a>
                                     <a asp-controller="Teamwork" asp-action="Create" asp-route-bookingId="@booking.Id" asp-route-postType="@DACN.Models.Enums.MatchPostType.FindOpponent" class="btn btn-light btn-sm" title="Đội bạn đã đủ người, tìm một đội khác đá giao lưu"><i class="bi bi-shield me-1"></i>Tìm đối</a>

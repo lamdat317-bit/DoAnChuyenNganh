@@ -77,7 +77,7 @@ namespace DACN.Services
 
             if (existing != null)
             {
-                // Admin đổi vai trò người dùng (vd khách → chủ sân): cập nhật loại tài khoản cho khớp
+                // Chủ sân đổi vai trò người dùng (vd khách → chủ sân): cập nhật loại tài khoản cho khớp
                 if (existing.OwnerType != type)
                 {
                     existing.OwnerType = type;

@@ -8,7 +8,7 @@ namespace DACN.Services
     public interface IFacilityService
     {
         Task<HomeViewModel> GetHomeDataAsync();
-        Task<List<FacilityCardDto>> SearchFacilitiesAsync(int? sportTypeId, string? keyword, int? cityId = null, string? sortBy = null);
+        Task<FacilitySearchResult> SearchAsync(FacilitySearchQuery query);
         Task<List<Facility>> GetOwnerFacilitiesAsync(string ownerId);
         Task<Facility?> GetFacilityDetailAsync(int facilityId);
     }

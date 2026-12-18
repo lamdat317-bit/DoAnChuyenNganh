@@ -78,14 +78,14 @@
                             </td>
                             <td>
                                 <div class="fw-semibold text-ink">@b.Court?.Name · @b.BookingDate.ToString("dd/MM/yyyy")</div>
-                                <div class="small text-muted">@BookingRules.Hm(b.StartTime) – @BookingRules.Hm(b.EndTime) · hủy @(b.CancelledAt?.ToLocalTime().ToString("dd/MM HH:mm") ?? "")</div>
+                                <div class="small text-muted">@BookingRules.Hm(b.StartTime) – @BookingRules.Hm(b.EndTime) · hủy @(DACN.Services.VnTime.FromUtc(b.CancelledAt)?.ToString("dd/MM HH:mm") ?? "")</div>
                             </td>
                             <td class="small text-muted" style="max-width: 240px;">@(done ? b.RefundNote : (b.PaymentNote ?? "—"))</td>
                             <td class="text-end fw-bold text-accent">@amount.ToString("N0")đ</td>
                             <td class="text-end">
                                 @if (done)
                                 {
-                                    <span class="small text-muted">@b.RefundedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                    <span class="small text-muted">@DACN.Services.VnTime.FromUtc(b.RefundedAt)?.ToString("dd/MM/yyyy HH:mm")</span>
                                 }
                                 else
                                 {

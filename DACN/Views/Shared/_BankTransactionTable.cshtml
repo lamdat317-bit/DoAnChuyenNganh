@@ -38,7 +38,7 @@ else
                     bool incoming = perspective == null || t.ToAccountId == perspective;
                     long? after = perspective == null ? null : (incoming ? t.ToBalanceAfter : t.FromBalanceAfter);
                     <tr>
-                        <td class="small text-nowrap">@t.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")<div class="text-muted">GD #@t.Id</div></td>
+                        <td class="small text-nowrap">@DACN.Services.VnTime.FromUtc(t.CreatedAt).ToString("dd/MM/yyyy HH:mm:ss")<div class="text-muted">GD #@t.Id</div></td>
                         <td><span class="badge-soft @tone"><i class="bi @icon"></i> @label</span></td>
                         <td class="small" style="max-width: 280px;">
                             @(t.Note ?? "—")

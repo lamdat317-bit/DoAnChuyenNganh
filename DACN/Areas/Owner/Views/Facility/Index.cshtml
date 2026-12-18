@@ -7,7 +7,7 @@
     var maintenanceByCourt = ViewBag.MaintenanceByCourt as Dictionary<int, DACN.Models.CourtMaintenance> ?? new();
     var sharedCourts = ViewBag.SharedCourts as DACN.Services.SharedCourtMap ?? DACN.Services.SharedCourtMap.Empty;
     var requesterNames = ViewBag.RequesterNames as Dictionary<string, string> ?? new();
-    var nowLocal = DateTime.Now;
+    var nowLocal = DACN.Services.VnTime.Now;
     var pendingCount = Model.Count(f => f.ApprovalStatus == DACN.Models.Enums.FacilityApprovalStatus.Pending);
     var deletionCount = Model.Count(f => f.DeletionRequestedAt != null);
 }
@@ -107,7 +107,7 @@
                     {
                         var requester = facility.DeletionRequestedById != null && requesterNames.TryGetValue(facility.DeletionRequestedById, out var rn) ? rn : "Quản lý sân";
                         <div class="small text-danger mb-1 d-flex flex-wrap align-items-center gap-2">
-                            <span><i class="bi bi-trash me-1"></i>@requester yêu cầu xóa lúc @facility.DeletionRequestedAt.Value.ToLocalTime().ToString("HH:mm dd/MM")@(facility.DeletionRequestNote != null ? $" · Lý do: {facility.DeletionRequestNote}" : "")</span>
+                            <span><i class="bi bi-trash me-1"></i>@requester yêu cầu xóa lúc @DACN.Services.VnTime.FromUtc(facility.DeletionRequestedAt.Value).ToString("HH:mm dd/MM")@(facility.DeletionRequestNote != null ? $" · Lý do: {facility.DeletionRequestNote}" : "")</span>
                             @if (isOwner)
                             {
                                 <button type="button" class="btn btn-danger btn-sm py-0" data-bs-toggle="modal" data-bs-target="#deleteFacilityModal" data-id="@facility.Id" data-name="@facility.Name">Đồng ý xóa</button>
@@ -196,12 +196,17 @@
                         maintenanceByCourt.TryGetValue(court.Id, out var maint);
                         var underMaintenance = maint != null && maint.StartAt <= nowLocal;
                         var sharedNames = facility.Courts.Where(c => c.Id != court.Id && sharedCourts.SameGround(c.Id, court.Id)).OrderBy(c => c.Name).Select(c => c.Name).ToList();
+                        var unpriced = slots.Count > 0 ? DACN.Services.BookingRules.UnpricedOpenHours(facility, slots) : new();
                         <div class="col-md-6 col-xl-4">
                             <div class="court-row h-100">
                                 <span class="status-dot @(court.IsActive && !underMaintenance ? "on" : "off")"></span>
                                 <div class="flex-grow-1 min-w-0">
                                     <div class="fw-semibold text-ink text-truncate">@court.Name</div>
-                                    <div class="small text-muted">@(slots.Count > 0 ? $"{slots.Count} khung giờ · {priceText}" : $"Giá mặc định {DACN.Services.BookingRules.DefaultPricePerHour:N0}đ/giờ")</div>
+                                    <div class="small @(slots.Count > 0 ? "text-muted" : "text-danger")">@(slots.Count > 0 ? $"{slots.Count} khung giờ · {priceText}" : "Chưa có bảng giá: khách chưa đặt được")</div>
+                                    @if (unpriced.Any())
+                                    {
+                                        <div class="small text-danger" title="Khách không đặt được các khung này cho tới khi bạn thêm giá"><i class="bi bi-exclamation-triangle me-1"></i>Chưa có giá @DACN.Services.BookingRules.RangesText(unpriced)</div>
+                                    }
                                     @if (sharedNames.Any())
                                     {
                                         <div class="small text-info-emphasis"><i class="bi bi-intersect me-1"></i>Chung mặt sân với @string.Join(", ", sharedNames)</div>
@@ -333,7 +338,7 @@
                                 <input type="tel" name="PhoneNumber" class="form-control" placeholder="Số điện thoại" required aria-label="Số điện thoại" />
                             </div>
                             <div class="col-12">
-                                <input type="password" name="Password" class="form-control" placeholder="Mật khẩu khởi tạo (tối thiểu 6 ký tự)" minlength="6" required autocomplete="new-password" aria-label="Mật khẩu khởi tạo" />
+                                <input type="password" name="Password" class="form-control" placeholder="Mật khẩu khởi tạo (tối thiểu 8 ký tự, có chữ hoa và chữ số)" minlength="8" required autocomplete="new-password" aria-label="Mật khẩu khởi tạo" />
                             </div>
                         </div>
                         <div class="form-text">Người này đăng nhập bằng email và mật khẩu trên, và được giao ngay cụm sân này.</div>

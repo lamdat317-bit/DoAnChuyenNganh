@@ -20,11 +20,9 @@ namespace DACN.Data
         public DbSet<Booking> Bookings => Set<Booking>();
         public DbSet<BookingServiceDetail> BookingServiceDetails => Set<BookingServiceDetail>();
         public DbSet<BookingLog> BookingLogs => Set<BookingLog>();
-        public DbSet<CustomerProfile> CustomerProfiles => Set<CustomerProfile>();
         public DbSet<MatchPost> MatchPosts => Set<MatchPost>();
         public DbSet<MatchJoinRequest> MatchJoinRequests => Set<MatchJoinRequest>();
         public DbSet<Review> Reviews => Set<Review>();
-        public DbSet<BookingPaymentProof> BookingPaymentProofs => Set<BookingPaymentProof>();
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<EmailMessage> EmailMessages => Set<EmailMessage>();
         public DbSet<FavoriteFacility> FavoriteFacilities => Set<FavoriteFacility>();
@@ -229,16 +227,6 @@ namespace DACN.Data
                 entity.HasIndex(d => d.FacilityServiceId);
             });
 
-            // Ảnh biên lai chuyển khoản lưu trong SQL (1-1 với Booking)
-            builder.Entity<BookingPaymentProof>(entity =>
-            {
-                entity.Property(p => p.Data).HasColumnType("varbinary(max)");
-                entity.HasOne(p => p.Booking)
-                      .WithOne()
-                      .HasForeignKey<BookingPaymentProof>(p => p.BookingId)
-                      .OnDelete(DeleteBehavior.Cascade);
-            });
-
             // Ảnh cụm sân: xóa cụm sân thì xóa luôn ảnh
             builder.Entity<FacilityImage>(entity =>
             {
@@ -335,21 +323,6 @@ namespace DACN.Data
                 // Đánh giá đã bị Chủ sân / Quản lý sân gỡ: tự ẩn khỏi MỌI truy vấn (trang cụm sân, điểm trung bình, thống kê, trợ lý chat...).
                 // Chỗ nào cần thấy cả đánh giá đã gỡ thì gọi .IgnoreQueryFilters() (trang Đánh giá › Đã gỡ, chặn đánh giá lại, xóa tài khoản).
                 entity.HasQueryFilter(r => r.DeletedAt == null);
-            });
-
-            // Configure CustomerProfile
-            builder.Entity<CustomerProfile>(entity =>
-            {
-                entity.HasOne(p => p.Customer)
-                      .WithOne(u => u.Profile)
-                      .HasForeignKey<CustomerProfile>(p => p.ApplicationUserId)
-                      .OnDelete(DeleteBehavior.Cascade);
-
-                entity.Property(p => p.TotalSpentAmount)
-                      .HasPrecision(18, 2);
-
-                entity.HasIndex(p => p.ApplicationUserId)
-                      .IsUnique();
             });
 
             // Configure MatchPost

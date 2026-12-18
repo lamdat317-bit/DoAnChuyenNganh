@@ -89,8 +89,8 @@ namespace DACN.Services
             var first = items[0];
 
             // 1. Validation thời gian cơ bản
-            var today = DateOnly.FromDateTime(DateTime.Now);
-            var nowTime = DateTime.Now.TimeOfDay;
+            var today = DateOnly.FromDateTime(VnTime.Now);
+            var nowTime = VnTime.Now.TimeOfDay;
 
             foreach (var dto in items)
             {
@@ -169,10 +169,16 @@ namespace DACN.Services
                     return BookingResult.Failure($"Khung giờ đặt phải nằm trong giờ hoạt động của sân ({BookingRules.OpenHoursText(c.Facility)}). Khung giờ qua nửa đêm vui lòng đặt thành 2 đơn.");
                 }
 
+                // Khung giờ chưa có bảng giá thì không bán (tại quầy nhập giá riêng thì không cần bảng giá)
+                if (!(totalAmountOverride > 0) && BookingRules.UnpricedError(c.Name, c.TimeSlots, dto.StartTime, dto.EndTime) is { } priceError)
+                {
+                    return BookingResult.Failure(isCounterBooking ? priceError + " Bạn có thể nhập giá riêng cho đơn tại quầy." : priceError);
+                }
+
                 // Khách online chỉ đặt theo ô trên lịch và ô chưa bắt đầu; tại quầy nhân viên được đặt giờ lẻ / vào giữa ca
                 if (!isCounterBooking && c.Facility != null)
                 {
-                    var slotError = BookingRules.OnlineSlotError(c.Facility, dto.BookingDate, dto.StartTime, dto.EndTime, DateTime.Now);
+                    var slotError = BookingRules.OnlineSlotError(c.Facility, dto.BookingDate, dto.StartTime, dto.EndTime, VnTime.Now);
                     if (slotError != null) return BookingResult.Failure(slotError);
                 }
             }
@@ -238,7 +244,7 @@ namespace DACN.Services
 
                 // Các yêu cầu đặt cùng cụm sân, cùng ngày xếp hàng lần lượt. Không có khóa này, nhiều người tranh 1 giờ
                 // sẽ deadlock lẫn nhau và có thể tất cả cùng bị từ chối dù sân vẫn trống (nhất là sân ghép).
-                await AppLock.AcquireAsync(_unitOfWork.Context, $"booking-day:{court.FacilityId}:{first.BookingDate:yyyyMMdd}");
+                await AppLock.AcquireAsync(_unitOfWork.Context, AppLock.BookingDay(court.FacilityId, first.BookingDate));
 
                 // Kiểm tra hết mọi sân trước rồi mới tạo đơn: thiếu 1 sân là không giữ sân nào
                 foreach (var dto in items)
@@ -283,7 +289,8 @@ namespace DACN.Services
                     // Tính tiền sân theo bảng giá khung giờ (chủ sân đặt tại quầy được phép nhập giá riêng)
                     decimal courtAmount = totalAmountOverride.HasValue && totalAmountOverride.Value > 0
                         ? totalAmountOverride.Value
-                        : BookingRules.CalculatePrice(c.TimeSlots, dto.StartTime, dto.EndTime);
+                        : BookingRules.CalculatePrice(c.TimeSlots, dto.StartTime, dto.EndTime)
+                          ?? throw new InvalidOperationException("Khung giờ chưa có giá (đã kiểm tra ở bước trên).");
                     decimal discount = MembershipPolicy.DiscountFor(member.Tier, courtAmount);
 
                     bool isFirst = created.Count == 0;
@@ -404,7 +411,7 @@ namespace DACN.Services
             for (var e = ex; e != null; e = e.InnerException)
             {
                 if (e is DbUpdateConcurrencyException) return true;
-                if (e is SqlException sql && sql.Number == 1205) return true;
+                if (e is SqlException sql && sql.Number is 1205 or 50001) return true; // 50001: hết giờ chờ khóa AppLock
             }
             return false;
         }
@@ -485,7 +492,7 @@ namespace DACN.Services
         private static List<TimeSlotMatrixDto> BuildSlots(Court court, List<(TimeSpan Start, TimeSpan End)> blocks, DateOnly date,
             List<Booking> bookings, List<CourtMaintenance> maintenances)
         {
-            var now = DateTime.Now;
+            var now = VnTime.Now;
 
             var slots = new List<TimeSlotMatrixDto>();
             int slotIndex = 1;
@@ -494,7 +501,7 @@ namespace DACN.Services
             foreach (var (time, slotEnd) in blocks)
             {
                 // Giá hiển thị = đúng số tiền sẽ bị tính khi đặt block này (dùng chung hàm tính giá với lúc tạo đơn)
-                decimal slotPrice = BookingRules.CalculatePrice(court.TimeSlots, time, slotEnd);
+                decimal? slotPrice = BookingRules.CalculatePrice(court.TimeSlots, time, slotEnd);
                 bool isPeak = court.TimeSlots.Any()
                     ? court.TimeSlots.Any(t => t.IsPeakHour && t.StartTime < slotEnd && t.EndTime > time)
                     : time.Hours >= 17 && time.Hours <= 20;
@@ -504,7 +511,7 @@ namespace DACN.Services
                     SlotIndex = slotIndex++,
                     StartTime = time,
                     EndTime = slotEnd,
-                    Price = slotPrice,
+                    Price = slotPrice ?? 0,
                     IsPeakHour = isPeak,
                     Availability = SlotAvailability.Available
                 };
@@ -540,6 +547,10 @@ namespace DACN.Services
                     {
                         matrixSlot.Availability = SlotAvailability.Maintenance;
                         matrixSlot.MaintenanceReason = string.IsNullOrWhiteSpace(maintenance.Reason) ? "Bảo trì" : maintenance.Reason;
+                    }
+                    else if (slotPrice == null)
+                    {
+                        matrixSlot.Availability = SlotAvailability.Unpriced;
                     }
                 }
 
@@ -613,11 +624,6 @@ namespace DACN.Services
                 return BookingResult.Failure($"Đơn #BK-{booking.Id} đã được thanh toán trước đó.", booking);
             }
 
-            if (booking.PaymentStatus == PaymentStatus.AwaitingVerification)
-            {
-                return BookingResult.Failure($"Đơn #BK-{booking.Id} đã gửi biên lai và đang chờ chủ sân xác nhận.", booking);
-            }
-
             if (booking.Status == BookingStatus.Cancelled)
             {
                 return BookingResult.Failure($"Đơn #BK-{booking.Id} đã bị hủy nên không thể thanh toán. Vui lòng đặt lại khung giờ khác.", booking);
@@ -653,67 +659,12 @@ namespace DACN.Services
                     booking);
             }
 
-            if (BookingRules.StartsAt(booking) <= DateTime.Now)
+            if (BookingRules.StartsAt(booking) <= VnTime.Now)
             {
                 return BookingResult.Failure($"Đơn #BK-{booking.Id} đã tới giờ chơi nên không thanh toán online được nữa. Nếu bạn đang ở sân, hãy trả tiền tại quầy.", booking);
             }
 
             return BookingResult.Success(booking, string.Empty);
-        }
-
-        /// <summary>Chủ sân xác nhận (approve = true) hoặc từ chối biên lai chuyển khoản của khách.</summary>
-        public async Task<BookingResult> VerifyPaymentAsync(int bookingId, bool approve, string? reason, string? actorId = null)
-        {
-            var booking = await _unitOfWork.Bookings.Query()
-                .Include(b => b.Court).ThenInclude(c => c!.Facility)
-                .FirstOrDefaultAsync(b => b.Id == bookingId);
-            if (booking == null) return BookingResult.Failure("Đơn đặt sân không tồn tại.");
-            if (booking.PaymentStatus != PaymentStatus.AwaitingVerification || booking.Status == BookingStatus.Cancelled)
-            {
-                return BookingResult.Failure($"Đơn #BK-{bookingId} không ở trạng thái chờ xác nhận chuyển khoản.");
-            }
-
-            if (approve)
-            {
-                booking.PaymentStatus = PaymentStatus.Paid;
-                booking.Status = BookingStatus.Confirmed;
-                booking.PaidAt = DateTime.UtcNow;
-            }
-            else
-            {
-                booking.PaymentStatus = PaymentStatus.Unpaid;
-                booking.Status = BookingStatus.Cancelled;
-                booking.CancelledAt = DateTime.UtcNow;
-                booking.PaymentNote = "Chủ sân từ chối biên lai: " + (string.IsNullOrWhiteSpace(reason) ? "không nhận được tiền chuyển khoản" : reason.Trim());
-            }
-            await BookingAudit.AddAsync(_unitOfWork.Context, bookingId, actorId,
-                approve ? BookingLogAction.TransferVerified : BookingLogAction.TransferRejected,
-                approve ? $"Nhận {booking.TotalAmount:N0}đ" : reason);
-
-            try
-            {
-                await _unitOfWork.CompleteAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                _unitOfWork.Context.ChangeTracker.Clear();
-                return BookingResult.Failure("Đơn đặt sân vừa được cập nhật ở nơi khác. Vui lòng tải lại trang.");
-            }
-
-            var where = WhereText(booking);
-            if (approve)
-            {
-                await _notifications.NotifyUserAsync(booking.CustomerId, $"Thanh toán đơn #BK-{booking.Id} đã được xác nhận",
-                    $"Chủ sân đã nhận {booking.TotalAmount:N0}đ. Hẹn gặp bạn tại {where}.",
-                    $"/Booking/Confirmation?bookingId={booking.Id}", "bi-patch-check", "green", sendEmail: true);
-                return BookingResult.Success(booking, $"Đã xác nhận thanh toán đơn #BK-{bookingId}.");
-            }
-
-            await LinkedMatchPosts.NotifyAsync(_notifications, await LinkedMatchPosts.CloseAsync(_unitOfWork.Context, booking.Id));
-            await _notifications.NotifyUserAsync(booking.CustomerId, $"Biên lai đơn #BK-{booking.Id} bị từ chối",
-                $"{booking.PaymentNote}. Đơn đã bị hủy ({where}). Nếu bạn đã chuyển tiền, vui lòng liên hệ chủ sân.",
-                $"/Booking/Confirmation?bookingId={booking.Id}", "bi-x-octagon", "red", sendEmail: true);
-            return BookingResult.Success(booking, $"Đã từ chối biên lai và hủy đơn #BK-{bookingId}.");
         }
 
         // Hủy đơn + hoàn tiền tự động vào ví nằm ở PaymentService.CancelBookingAsync (PaymentService.Cancel.cs).
@@ -808,12 +759,12 @@ namespace DACN.Services
             if (booking.Status == BookingStatus.Cancelled)
             {
                 var byCustomer = await BookingAudit.CancelledByCustomerAsync(_unitOfWork.Context, new[] { booking });
-                var reopenBlock = BookingRules.GetReopenBlockReason(booking, byCustomer.Contains(booking.Id), DateTime.Now);
+                var reopenBlock = BookingRules.GetReopenBlockReason(booking, byCustomer.Contains(booking.Id), VnTime.Now);
                 if (reopenBlock != null) return BookingResult.Failure(reopenBlock);
             }
 
             if (status == BookingStatus.Completed && booking.Status != BookingStatus.Completed
-                && BookingRules.StartsAt(booking) > DateTime.Now)
+                && BookingRules.StartsAt(booking) > VnTime.Now)
             {
                 return BookingResult.Failure($"Đơn #BK-{bookingId} chưa tới giờ chơi nên chưa thể đánh dấu hoàn thành.");
             }
@@ -941,7 +892,7 @@ namespace DACN.Services
             if (block != null) return BookingResult.Failure(block);
 
             bool wasCancelled = booking.Status == BookingStatus.Cancelled; // đơn chưa thu tiền bị hủy lúc ghi nhận
-            bool ended = BookingRules.EndsAt(booking) <= DateTime.Now;
+            bool ended = BookingRules.EndsAt(booking) <= VnTime.Now;
 
             await using var transaction = await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
             try
@@ -987,7 +938,7 @@ namespace DACN.Services
                 .FirstOrDefaultAsync(b => b.Id == bookingId);
             if (booking == null) return BookingResult.Failure("Đơn đặt sân không tồn tại.");
 
-            var block = BookingRules.GetNoShowBlockReason(booking, DateTime.Now);
+            var block = BookingRules.GetNoShowBlockReason(booking, VnTime.Now);
             if (block != null) return BookingResult.Failure(block);
 
             bool paid = booking.PaymentStatus == PaymentStatus.Paid;

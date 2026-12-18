@@ -100,7 +100,7 @@
                                 _ => ("Đang chờ thanh toán", "warning", "bi-hourglass-split")
                             };
                             <tr>
-                                <td class="small text-nowrap">@t.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</td>
+                                <td class="small text-nowrap">@DACN.Services.VnTime.FromUtc(t.CreatedAt).ToString("dd/MM/yyyy HH:mm:ss")</td>
                                 <td class="small font-monospace">@t.TxnRef</td>
                                 <td>
                                     <span class="badge-soft @tone"><i class="bi @icon"></i> @text</span>

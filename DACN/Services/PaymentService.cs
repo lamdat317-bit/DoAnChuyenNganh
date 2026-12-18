@@ -32,7 +32,7 @@ namespace DACN.Services
         /// </summary>
         Task<PaymentResult> PayWithWalletAsync(int bookingId, string userId);
 
-        /// <summary>Khách / chủ sân / Admin hủy đơn; đơn đã thanh toán bằng ví thì hoàn tiền tự động theo chính sách.</summary>
+        /// <summary>Khách / Chủ sân / Quản lý sân hủy đơn; đơn đã thanh toán bằng ví thì hoàn tiền tự động theo chính sách.</summary>
         Task<PaymentResult> CancelBookingAsync(int bookingId, string userId, string? reason);
 
         /// <summary>
@@ -67,7 +67,7 @@ namespace DACN.Services
         }
 
         private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
-        private DateTime LocalNow => _clock.GetLocalNow().DateTime;
+        private DateTime LocalNow => VnTime.NowFrom(_clock);
 
         // ===================== Thanh toán =====================
 
@@ -169,7 +169,7 @@ namespace DACN.Services
                     $"{b.CustomerName} đã thanh toán {Money.Vnd(amount)} cho {codes}. Tiền đã vào ví của bạn (GD {gdText}).",
                     $"/Owner/Facility/Bookings?q={(members.Count > 1 ? b.GroupCode : bookingId.ToString())}", "bi-wallet2", "green"));
 
-                // Gửi vé điện tử cho khách (thông báo trên web + email thật nếu Admin đã cấu hình SMTP)
+                // Gửi vé điện tử cho khách (thông báo trên web + email thật nếu đã cấu hình SMTP trong smtp.local.json)
                 await NotifySafeAsync(async () =>
                 {
                     var courtIds = members.Select(m => m.CourtId).Distinct().ToList();

@@ -23,12 +23,45 @@ namespace DACN.Controllers
         private readonly IUnitOfWork _unitOfWork;
 
         private readonly DACN.Services.INotificationService _notifications;
+        private readonly IMatchmakingService _matchmaking;
 
-        public TeamworkController(IUnitOfWork unitOfWork, DACN.Services.INotificationService notifications)
+        public TeamworkController(IUnitOfWork unitOfWork, DACN.Services.INotificationService notifications, IMatchmakingService matchmaking)
         {
             _unitOfWork = unitOfWork;
             _notifications = notifications;
+            _matchmaking = matchmaking;
         }
+
+        /// <summary>Thẻ kèo hiển thị ở sảnh (dùng chung cho danh sách kèo và danh sách gợi ý).</summary>
+        private static MatchPostCardDto ToCard(MatchPost p, MatchSuggestion? suggestion = null) => new()
+        {
+            Id = p.Id,
+            Title = p.Title,
+            SportName = p.SportType?.Name ?? "Thể thao",
+            SportIconCss = p.SportType?.IconCss,
+            VenueName = p.VenueName,
+            VenueAddress = p.VenueAddress,
+            PostType = p.PostType,
+            MatchDate = p.MatchDate,
+            StartTime = p.StartTime,
+            EndTime = p.EndTime,
+            SkillLevel = p.SkillLevel,
+            TotalSlots = p.TotalSlots,
+            CurrentSlots = p.CurrentSlots,
+            CostPerPerson = p.CostPerPerson,
+            CostSharingNote = p.CostSharingNote,
+            Status = p.Status,
+            CreatorName = p.Creator?.FullName ?? "Đội trưởng",
+            CreatedAt = p.CreatedAt,
+            TeamName = p.TeamName,
+            HasBooking = p.BookingId != null,
+            OpponentTeamName = p.IsOpponentSearch()
+                ? p.JoinRequests.Where(r => r.Status == JoinRequestStatus.Accepted).Select(r => r.TeamDisplayName()).FirstOrDefault()
+                : null,
+            PendingTeamCount = p.IsOpponentSearch() ? p.JoinRequests.Count(r => r.Status == JoinRequestStatus.Pending) : 0,
+            MatchScore = suggestion?.Score,
+            MatchReasons = suggestion?.Reasons.ToList() ?? new List<string>()
+        };
 
         private string GetCurrentUserId()
         {
@@ -132,32 +165,7 @@ namespace DACN.Controllers
 
             var sportTypes = await _unitOfWork.SportTypes.GetAllAsync();
 
-            var postDtos = posts.Select(p => new MatchPostCardDto
-            {
-                Id = p.Id,
-                Title = p.Title,
-                SportName = p.SportType?.Name ?? "Thể thao",
-                SportIconCss = p.SportType?.IconCss,
-                VenueName = p.VenueName,
-                VenueAddress = p.VenueAddress,
-                PostType = p.PostType,
-                MatchDate = p.MatchDate,
-                StartTime = p.StartTime,
-                EndTime = p.EndTime,
-                SkillLevel = p.SkillLevel,
-                TotalSlots = p.TotalSlots,
-                CurrentSlots = p.CurrentSlots,
-                CostPerPerson = p.CostPerPerson,
-                CostSharingNote = p.CostSharingNote,
-                Status = p.Status,
-                CreatorName = p.Creator?.FullName ?? "Đội trưởng",
-                CreatedAt = p.CreatedAt,
-                TeamName = p.TeamName,
-                OpponentTeamName = p.IsOpponentSearch()
-                    ? p.JoinRequests.Where(r => r.Status == JoinRequestStatus.Accepted).Select(r => r.TeamDisplayName()).FirstOrDefault()
-                    : null,
-                PendingTeamCount = p.IsOpponentSearch() ? p.JoinRequests.Count(r => r.Status == JoinRequestStatus.Pending) : 0
-            }).ToList();
+            var postDtos = posts.Select(p => ToCard(p)).ToList();
 
             var vm = new TeamworkIndexViewModel
             {
@@ -172,6 +180,15 @@ namespace DACN.Controllers
                 TotalTeammateRecruiting = totalTeammates,
                 TotalOpponentSearching = totalOpponent
             };
+
+            // Ghép kèo tự động: chỉ khi đã đăng nhập (cần lịch sử chơi của người dùng)
+            var me = GetCurrentUserId();
+            if (!string.IsNullOrEmpty(me))
+            {
+                var (profile, suggestions) = await _matchmaking.SuggestAsync(me);
+                vm.Profile = profile;
+                vm.Suggestions = suggestions.Select(s => ToCard(s.Post, s)).ToList();
+            }
 
             return View(vm);
         }
@@ -255,7 +272,7 @@ namespace DACN.Controllers
                     return RedirectToAction("MyBookings", "Booking");
                 }
 
-                var blockReason = DACN.Services.BookingRules.GetMatchPostBlockReason(booking, DateTime.Now);
+                var blockReason = DACN.Services.BookingRules.GetMatchPostBlockReason(booking, VnTime.Now);
                 if (blockReason != null)
                 {
                     TempData["ErrorMessage"] = blockReason;
@@ -326,7 +343,7 @@ namespace DACN.Controllers
                     return RedirectToAction("MyBookings", "Booking");
                 }
 
-                var blockReason = DACN.Services.BookingRules.GetMatchPostBlockReason(booking, DateTime.Now);
+                var blockReason = DACN.Services.BookingRules.GetMatchPostBlockReason(booking, VnTime.Now);
                 if (blockReason != null)
                 {
                     TempData["ErrorMessage"] = blockReason;
@@ -360,7 +377,7 @@ namespace DACN.Controllers
             }
 
             // Kiểm tra ngày giờ SAU khi đã lấy theo đơn (nếu kèo gắn với đơn đặt sân)
-            if (MatchTeams.NewPostStartError(model.MatchDate, model.StartTime, DateTime.Now) is { } startError)
+            if (MatchTeams.NewPostStartError(model.MatchDate, model.StartTime, VnTime.Now) is { } startError)
                 ModelState.AddModelError(startError.Field, startError.Message);
             if (model.EndTime <= model.StartTime)
                 ModelState.AddModelError(nameof(model.EndTime), "Giờ kết thúc phải sau giờ bắt đầu.");
@@ -466,7 +483,13 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(Detail), new { id = matchPostId });
             }
 
-            if (post.MatchDate.ToDateTime(TimeOnly.FromTimeSpan(post.StartTime)) <= DateTime.Now)
+            // Kèo Tìm đối: đội khách phải xấp xỉ số người chủ kèo yêu cầu (7 đấu 7 thì không nhận đội 3 người)
+            if (isOpponent && post.TeamSizeError(teamSize) is { } sizeError)
+            {
+                return BackToDetail(matchPostId, sizeError);
+            }
+
+            if (post.MatchDate.ToDateTime(TimeOnly.FromTimeSpan(post.StartTime)) <= VnTime.Now)
             {
                 TempData["ErrorMessage"] = "Kèo này đã diễn ra, không thể xin tham gia nữa.";
                 return RedirectToAction(nameof(Detail), new { id = matchPostId });
@@ -525,7 +548,7 @@ namespace DACN.Controllers
             {
                 request.TeamName = teamName!.Trim();
                 if (request.TeamName.Length > 100) request.TeamName = request.TeamName[..100];
-                request.TeamSize = Math.Clamp(teamSize ?? post.OpponentSize(), 1, MatchTeams.MaxPlayersPerTeam);
+                request.TeamSize = teamSize!.Value; // đã kiểm tra bằng TeamSizeError ở trên
             }
 
             try
@@ -587,7 +610,7 @@ namespace DACN.Controllers
             var post = request.MatchPost;
 
             // Kèo đã hủy / đã tới giờ đá: không nhận thêm người, thêm đội
-            if (accept && post.AcceptBlockReason(DateTime.Now) is { } acceptBlock)
+            if (accept && post.AcceptBlockReason(VnTime.Now) is { } acceptBlock)
             {
                 return BackToDetail(post.Id, acceptBlock);
             }
@@ -658,7 +681,7 @@ namespace DACN.Controllers
         private async Task<IActionResult> RemoveTeammateAsync(MatchJoinRequest request)
         {
             var post = request.MatchPost!;
-            if (post.LineupLockReason(DateTime.Now) is { } locked) return BackToDetail(post.Id, locked);
+            if (post.LineupLockReason(VnTime.Now) is { } locked) return BackToDetail(post.Id, locked);
 
             request.Status = JoinRequestStatus.Rejected;
             post.CurrentSlots = Math.Max(1, post.CurrentSlots - 1);
@@ -685,7 +708,7 @@ namespace DACN.Controllers
             // Hủy chốt đội đã nhận (đội bên kia báo bận, không liên lạc được...)
             if (request.Status == JoinRequestStatus.Accepted && !accept)
             {
-                if (post.LineupLockReason(DateTime.Now) is { } locked) return BackToDetail(post.Id, locked);
+                if (post.LineupLockReason(VnTime.Now) is { } locked) return BackToDetail(post.Id, locked);
                 request.Status = JoinRequestStatus.Rejected;
                 if (post.Status == MatchPostStatus.Full) post.Status = MatchPostStatus.Open;
                 if (!await TrySaveAsync(post)) return BackToDetail(post.Id, StaleMessage);
@@ -805,7 +828,7 @@ namespace DACN.Controllers
             }
 
             // Kèo đã hủy theo đơn đặt sân / đã tới giờ đá thì không được mở lại
-            var blockReason = post.ToggleStatusBlockReason(DateTime.Now);
+            var blockReason = post.ToggleStatusBlockReason(VnTime.Now);
             if (blockReason != null)
             {
                 TempData["ErrorMessage"] = blockReason;
@@ -854,7 +877,7 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(MyMatches));
             }
 
-            if (wasAccepted && post?.LineupLockReason(DateTime.Now) is { } locked)
+            if (wasAccepted && post?.LineupLockReason(VnTime.Now) is { } locked)
             {
                 TempData["ErrorMessage"] = locked;
                 return RedirectToAction(nameof(MyMatches));
@@ -924,7 +947,7 @@ namespace DACN.Controllers
             }
 
             // Trận chưa diễn ra: báo cho người đã xin / đã được nhận, không để họ vẫn tới sân
-            var playerIds = !post.IsCancelled() && post.StartsAt() > DateTime.Now
+            var playerIds = !post.IsCancelled() && post.StartsAt() > VnTime.Now
                 ? post.JoinRequests.Where(r => r.Status != JoinRequestStatus.Rejected).Select(r => r.UserId).Distinct().ToList()
                 : new List<string>();
 

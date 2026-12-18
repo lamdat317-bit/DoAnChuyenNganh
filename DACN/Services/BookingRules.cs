@@ -17,9 +17,6 @@ namespace DACN.Services
         /// <summary>Thời gian giữ chỗ tối đa cho đơn chưa thanh toán (phút).</summary>
         public const int HoldMinutes = PaymentPolicy.HoldMinutes; // 15 phút, chỉnh ở PaymentPolicy
 
-        /// <summary>Đơn giá mặc định (VNĐ/giờ) cho phần thời gian chưa được cấu hình bảng giá.</summary>
-        public const decimal DefaultPricePerHour = 150000m;
-
         /// <summary>Mốc thời gian (UTC): đơn Pending tạo trước mốc này coi như đã hết hạn giữ chỗ.</summary>
         public static DateTime HoldThreshold(DateTime utcNow) => utcNow.AddMinutes(-HoldMinutes);
 
@@ -62,7 +59,7 @@ namespace DACN.Services
 
         /// <summary>Phần trăm tiền được hoàn nếu khách tự hủy vào thời điểm <paramref name="nowLocal"/>.</summary>
         public static int CustomerRefundPercent(Booking booking, DateTime nowLocal) =>
-            PaymentPolicy.RefundPercent((StartsAt(booking) - nowLocal).TotalHours, MinutesSincePaid(booking, nowLocal.ToUniversalTime()));
+            PaymentPolicy.RefundPercent((StartsAt(booking) - nowLocal).TotalHours, MinutesSincePaid(booking, VnTime.ToUtc(nowLocal)));
 
         /// <summary>Số phút đã trôi qua từ lúc đơn được thanh toán (null nếu chưa thanh toán).</summary>
         public static double? MinutesSincePaid(Booking booking, DateTime utcNow) =>
@@ -116,9 +113,7 @@ namespace DACN.Services
             if (booking.Status == BookingStatus.Cancelled)
                 return "Đơn đặt sân này đã bị hủy nên không thể tạo kèo.";
             if (booking.PaymentStatus != PaymentStatus.Paid)
-                return booking.PaymentStatus == PaymentStatus.AwaitingVerification
-                    ? "Đơn đang chờ chủ sân xác nhận thanh toán. Bạn có thể tạo kèo sau khi thanh toán được xác nhận."
-                    : "Bạn cần thanh toán đơn đặt sân trước khi tạo kèo.";
+                return "Bạn cần thanh toán đơn đặt sân trước khi tạo kèo.";
             if (StartsAt(booking) <= nowLocal)
                 return "Trận đấu của đơn này đã bắt đầu hoặc đã kết thúc nên không thể tạo kèo nữa.";
             return null;
@@ -245,13 +240,13 @@ namespace DACN.Services
             if (booking.Status == BookingStatus.Cancelled)
                 return $"Vé #BK-{booking.Id} đã bị hủy, không thể check-in.";
             if (booking.CheckedInAt != null)
-                return $"Vé #BK-{booking.Id} đã check-in lúc {booking.CheckedInAt.Value.ToLocalTime():HH:mm dd/MM}.";
+                return $"Vé #BK-{booking.Id} đã check-in lúc {VnTime.FromUtc(booking.CheckedInAt.Value):HH:mm dd/MM}.";
             var today = DateOnly.FromDateTime(nowLocal);
             if (booking.BookingDate < today)
                 return $"Vé #BK-{booking.Id} của ngày {booking.BookingDate:dd/MM/yyyy} đã qua, không thể check-in.";
             if (booking.BookingDate > today && StartsAt(booking) - nowLocal > TimeSpan.FromMinutes(EarlyCheckInMinutes))
                 return $"Vé #BK-{booking.Id} của ngày {booking.BookingDate:dd/MM/yyyy}, chưa tới ngày chơi nên chưa check-in được.";
-            if (IsHoldExpired(booking, nowLocal.ToUniversalTime()))
+            if (IsHoldExpired(booking, VnTime.ToUtc(nowLocal)))
                 return $"Đơn #BK-{booking.Id} chưa thanh toán và đã quá {HoldMinutes} phút giữ chỗ, sân đã mở cho người khác. Hãy tạo đơn mới bằng Đặt tại quầy.";
             return null;
         }
@@ -293,7 +288,7 @@ namespace DACN.Services
         public static int HoldRemainingSeconds(Booking booking, DateTime utcNow)
         {
             var remaining = TimeSpan.FromMinutes(HoldMinutes) - (utcNow - booking.CreatedAt);
-            var untilStart = StartsAt(booking) - utcNow.ToLocalTime();
+            var untilStart = StartsAt(booking) - VnTime.FromUtc(utcNow);
             return Math.Max(0, (int)Math.Min(remaining.TotalSeconds, untilStart.TotalSeconds));
         }
 
@@ -312,18 +307,13 @@ namespace DACN.Services
             : null;
 
         /// <summary>
-        /// Tính tiền sân cho khoảng [start, end) theo bảng giá khung giờ (đơn giá tính theo giờ).
-        /// - Mỗi đoạn thời gian chỉ được tính theo ĐÚNG MỘT khung giá (không cộng dồn khi các khung chồng nhau);
-        ///   nếu có nhiều khung cùng phủ, khung được thêm sau cùng (Id lớn nhất) được ưu tiên.
-        /// - Đoạn thời gian không có khung giá nào phủ được tính theo đơn giá mặc định.
+        /// Chia [start, end) thành các đoạn liền nhau, mỗi đoạn kèm khung giá đang áp dụng (null nếu chưa có khung nào phủ).
+        /// Nhiều khung cùng phủ một đoạn thì khung thêm sau cùng (Id lớn nhất) được ưu tiên, không cộng dồn.
         /// </summary>
-        public static decimal CalculatePrice(IEnumerable<TimeSlot> timeSlots, TimeSpan start, TimeSpan end)
+        private static IEnumerable<(TimeSpan Start, TimeSpan End, TimeSlot? Slot)> PriceSegments(IEnumerable<TimeSlot> timeSlots, TimeSpan start, TimeSpan end)
         {
-            if (end <= start) return 0m;
-
-            var slots = timeSlots
-                .Where(s => s.StartTime < end && s.EndTime > start)
-                .ToList();
+            if (end <= start) yield break;
+            var slots = timeSlots.Where(s => s.StartTime < end && s.EndTime > start).ToList();
 
             // Các mốc chia đoạn: điểm đầu/cuối của đơn + các điểm đầu/cuối khung giá nằm bên trong
             var points = new SortedSet<TimeSpan> { start, end };
@@ -333,26 +323,69 @@ namespace DACN.Services
                 if (s.EndTime > start && s.EndTime < end) points.Add(s.EndTime);
             }
 
-            decimal total = 0m;
             TimeSpan? previous = null;
             foreach (var point in points)
             {
                 if (previous.HasValue)
                 {
                     var segStart = previous.Value;
-                    var segEnd = point;
                     var covering = slots
-                        .Where(s => s.StartTime <= segStart && s.EndTime >= segEnd)
+                        .Where(s => s.StartTime <= segStart && s.EndTime >= point)
                         .OrderByDescending(s => s.Id)
                         .FirstOrDefault();
-
-                    var pricePerHour = covering?.Price ?? DefaultPricePerHour;
-                    total += (decimal)(segEnd - segStart).TotalHours * pricePerHour;
+                    yield return (segStart, point, covering);
                 }
                 previous = point;
             }
+        }
 
+        /// <summary>
+        /// Tính tiền sân cho khoảng [start, end) theo bảng giá khung giờ (đơn giá tính theo giờ, lẻ phút tính theo tỷ lệ).
+        /// Trả về null nếu có đoạn chưa được chủ sân đặt giá: hệ thống KHÔNG tự áp một mức giá mặc định
+        /// (khách không thấy trước, chủ sân không biết mình đang bán giá đó) mà chặn đặt khung giờ đó.
+        /// </summary>
+        public static decimal? CalculatePrice(IEnumerable<TimeSlot> timeSlots, TimeSpan start, TimeSpan end)
+        {
+            if (end <= start) return 0m;
+            decimal total = 0m;
+            foreach (var (segStart, segEnd, slot) in PriceSegments(timeSlots, start, end))
+            {
+                if (slot == null) return null;
+                total += (decimal)(segEnd - segStart).TotalHours * slot.Price;
+            }
             return Math.Round(total, 0, MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary>Các đoạn trong [start, end) chưa có khung giá (đã gộp các đoạn liền nhau).</summary>
+        public static List<(TimeSpan Start, TimeSpan End)> UnpricedSegments(IEnumerable<TimeSlot> timeSlots, TimeSpan start, TimeSpan end)
+        {
+            var result = new List<(TimeSpan Start, TimeSpan End)>();
+            foreach (var (segStart, segEnd, slot) in PriceSegments(timeSlots, start, end))
+            {
+                if (slot != null) continue;
+                if (result.Count > 0 && result[^1].End == segStart) result[^1] = (result[^1].Start, segEnd);
+                else result.Add((segStart, segEnd));
+            }
+            return result;
+        }
+
+        /// <summary>Các khoảng trong giờ mở cửa của cụm sân mà sân con chưa có giá (khách không đặt được các khoảng này).</summary>
+        public static List<(TimeSpan Start, TimeSpan End)> UnpricedOpenHours(Facility facility, IEnumerable<TimeSlot> timeSlots)
+        {
+            var slots = timeSlots.ToList();
+            return OpenSegments(facility).SelectMany(seg => UnpricedSegments(slots, seg.Start, seg.End)).ToList();
+        }
+
+        /// <summary>Chuỗi "05:30–06:00, 22:00–22:30" cho danh sách khoảng giờ.</summary>
+        public static string RangesText(IEnumerable<(TimeSpan Start, TimeSpan End)> ranges) =>
+            string.Join(", ", ranges.Select(r => $"{Hm(r.Start)}–{Hm(r.End)}"));
+
+        /// <summary>Lỗi khi khoảng giờ đặt có đoạn chưa có giá; null nếu đã có giá đầy đủ.</summary>
+        public static string? UnpricedError(string courtName, IEnumerable<TimeSlot> timeSlots, TimeSpan start, TimeSpan end)
+        {
+            var gaps = UnpricedSegments(timeSlots, start, end);
+            return gaps.Count == 0 ? null
+                : $"{courtName} chưa có bảng giá cho khung {RangesText(gaps)} nên chưa nhận đặt khung giờ này. Vui lòng chọn giờ khác hoặc liên hệ chủ sân.";
         }
 
         // ================== BẢO TRÌ SÂN & ĐẶT NHIỀU SÂN ==================
@@ -473,7 +506,6 @@ namespace DACN.Services
             return b.PaymentStatus switch
             {
                 PaymentStatus.Paid => ("success", "bi-check-circle", "Đã thanh toán"),
-                PaymentStatus.AwaitingVerification => ("violet", "bi-shield-check", "Chờ xác nhận chuyển khoản"),
                 _ => b.Status == BookingStatus.Confirmed
                     ? ("accent", "bi-cash-coin", "Đã giữ chỗ · Trả tại sân")
                     : ("warning", "bi-hourglass-split", "Chờ thanh toán")

@@ -59,8 +59,8 @@ namespace DACN.Areas.Owner.Controllers
             id = m.Id,
             mine = m.SenderId == me,
             content = m.Content,
-            time = m.CreatedAt.ToLocalTime().ToString("HH:mm"),
-            day = m.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")
+            time = VnTime.FromUtc(m.CreatedAt).ToString("HH:mm"),
+            day = VnTime.FromUtc(m.CreatedAt).ToString("dd/MM/yyyy")
         };
 
         private bool WantsJson => Request.Headers.Accept.ToString().Contains("application/json");
@@ -106,7 +106,7 @@ namespace DACN.Areas.Owner.Controllers
                     id = c.Id,
                     unread = c.Id == with ? 0 : c.Unread,
                     last = c.LastMessage == null ? null : (c.LastFromMe ? "Bạn: " : "") + c.LastMessage,
-                    lastAt = c.LastAt?.ToLocalTime().ToString(c.LastAt.Value.ToLocalTime().Date == DateTime.Today ? "HH:mm" : "dd/MM")
+                    lastAt = VnTime.FromUtc(c.LastAt)?.ToString(VnTime.FromUtc(c.LastAt.Value).Date == VnTime.Today ? "HH:mm" : "dd/MM")
                 })
             });
         }

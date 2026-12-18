@@ -15,17 +15,18 @@ public class BookingRulesTests
     // ===== Tính tiền =====
 
     [Fact]
-    public void CalculatePrice_KhongCoKhungGia_TinhTheoGiaMacDinh()
+    public void CalculatePrice_KhongCoKhungGia_KhongBan()
     {
-        var price = BookingRules.CalculatePrice(Array.Empty<TimeSlot>(), H(8), H(9));
-        Assert.Equal(BookingRules.DefaultPricePerHour, price);
+        // Không tự áp giá mặc định: chưa có bảng giá thì không đặt được
+        Assert.Null(BookingRules.CalculatePrice(Array.Empty<TimeSlot>(), H(8), H(9)));
+        Assert.NotNull(BookingRules.UnpricedError("Sân 1", Array.Empty<TimeSlot>(), H(8), H(9)));
     }
 
     [Fact]
     public void CalculatePrice_VatQuaHaiKhungGia_CongDungTungDoan()
     {
         var slots = new[] { Slot(1, 16, 17, 100_000), Slot(2, 17, 22, 250_000) };
-        Assert.Equal(350_000m, BookingRules.CalculatePrice(slots, H(16), H(18)));
+        Assert.Equal(350_000m, BookingRules.CalculatePrice(slots, H(16), H(18))!.Value);
     }
 
     [Fact]
@@ -33,27 +34,45 @@ public class BookingRulesTests
     {
         // 18–19 bị 2 khung phủ: chỉ tính khung Id lớn hơn (300k), 19–20 tính khung thường (100k)
         var slots = new[] { Slot(1, 6, 22, 100_000), Slot(2, 17, 19, 300_000) };
-        Assert.Equal(400_000m, BookingRules.CalculatePrice(slots, H(18), H(20)));
+        Assert.Equal(400_000m, BookingRules.CalculatePrice(slots, H(18), H(20))!.Value);
     }
 
     [Fact]
     public void CalculatePrice_LeGio_TinhTheoTyLe()
     {
         var slots = new[] { Slot(1, 6, 22, 200_000) };
-        Assert.Equal(300_000m, BookingRules.CalculatePrice(slots, H(10), H(11.5)));
+        Assert.Equal(300_000m, BookingRules.CalculatePrice(slots, H(10), H(11.5))!.Value);
     }
 
     [Fact]
-    public void CalculatePrice_DoanChuaCoKhungGia_DungGiaMacDinh()
+    public void CalculatePrice_MotPhanChuaCoGia_CaDonKhongBan()
     {
         var slots = new[] { Slot(1, 6, 10, 100_000) };
-        Assert.Equal(100_000m + BookingRules.DefaultPricePerHour, BookingRules.CalculatePrice(slots, H(9), H(11)));
+        Assert.Null(BookingRules.CalculatePrice(slots, H(9), H(11)));
+        Assert.Equal(new[] { (H(10), H(11)) }, BookingRules.UnpricedSegments(slots, H(9), H(11)));
+    }
+
+    [Fact]
+    public void UnpricedSegments_GopCacDoanLienNhau_BoQuaDoanDaCoGia()
+    {
+        var slots = new[] { Slot(1, 8, 9, 100_000), Slot(2, 12, 13, 100_000) };
+        Assert.Equal(new[] { (H(6), H(8)), (H(9), H(12)), (H(13), H(14)) }, BookingRules.UnpricedSegments(slots, H(6), H(14)));
+        Assert.Equal("06:00–08:00, 09:00–12:00, 13:00–14:00", BookingRules.RangesText(BookingRules.UnpricedSegments(slots, H(6), H(14))));
+    }
+
+    [Fact]
+    public void UnpricedOpenHours_BaoKhoangMoCuaChuaCoGia()
+    {
+        // Cụm sân mở 05:30–22:30 nhưng bảng giá chỉ phủ 06:00–22:00
+        var facility = new Facility { OpeningTime = H(5.5), ClosingTime = H(22.5) };
+        var slots = new[] { Slot(1, 6, 22, 200_000) };
+        Assert.Equal(new[] { (H(5.5), H(6)), (H(22), H(22.5)) }, BookingRules.UnpricedOpenHours(facility, slots));
     }
 
     [Fact]
     public void CalculatePrice_GioKetThucKhongSauGioBatDau_BangKhong()
     {
-        Assert.Equal(0m, BookingRules.CalculatePrice(Array.Empty<TimeSlot>(), H(10), H(10)));
+        Assert.Equal(0m, BookingRules.CalculatePrice(Array.Empty<TimeSlot>(), H(10), H(10))!.Value);
     }
 
     // ===== Giờ hoạt động =====

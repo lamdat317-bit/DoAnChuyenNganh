@@ -1,6 +1,8 @@
 # DatSan247 — Hệ thống đặt sân thể thao trực tuyến
 
-Đồ án chuyên ngành: website đặt sân bóng đá mini, cầu lông, tennis, pickleball… gồm 3 vai trò **Khách hàng**, **Quản lý sân** và **Chủ sân** (cấp cao nhất).
+Đồ án chuyên ngành: website đặt sân bóng đá mini, cầu lông, tennis, pickleball… và ghép trận, gồm 3 vai trò **Khách hàng**, **Quản lý sân** và **Chủ sân** (cấp cao nhất).
+
+**Phạm vi:** hệ thống của **một doanh nghiệp** sở hữu chuỗi cụm sân ở nhiều tỉnh (một Chủ sân, nhiều Quản lý sân được giao từng cụm), không phải sàn cho nhiều chủ sân độc lập. Cột `Facility.OwnerId` và quy trình *duyệt cụm sân* được giữ để sau này mở rộng thành sàn nhiều chủ.
 
 ## Công nghệ
 
@@ -13,11 +15,12 @@
 ## Chức năng chính
 
 **Khách hàng**
-- Tìm sân theo môn, tỉnh/thành, khoảng giá; xem dạng danh sách hoặc bản đồ
+- Tìm sân theo môn, tỉnh/thành, khoảng giá và **giờ còn trống** (chọn ngày + khung giờ, chỉ hiện cụm sân còn ít nhất 1 sân đặt được trọn khung đó); xem dạng danh sách hoặc bản đồ. Lọc, sắp xếp và phân trang chạy trong SQL
+- Sân chỉ nhận đặt ở khung giờ **đã có bảng giá**; khung chưa có giá hiện "Chưa có giá" trên lịch (hệ thống không tự áp giá mặc định)
 - Xem ma trận giờ trống theo ngày, đặt sân kèm dịch vụ có số lượng (nước, áo pitch…); chỉ nhận đúng các ô giờ trên lịch và ô chưa bắt đầu; đơn được giữ chỗ 15 phút chờ thanh toán, tới giờ chơi thì không thanh toán online được nữa (trả tại quầy)
 - *Sân ghép* (vd sân 7 người ghép từ 2 sân 5 người): một sân có đơn hoặc bảo trì thì sân dùng chung mặt sân tự khóa cùng giờ
 - Thanh toán bằng **ví ngân hàng ảo** (bấm 1 lần, trừ tiền đúng 1 lần dù bấm trùng); **nạp tiền vào ví qua cổng VNPay** (môi trường sandbox: thẻ test, không mất tiền thật); vé điện tử có mã QR để check-in tại sân
-- **Hạng thành viên** theo tổng tiền đã trả cho các đơn đặt online trong **12 tháng gần nhất** (trừ phần được hoàn; đơn tại quầy không tính). Giảm giá tự trừ vào **tiền sân** khi đặt (không giảm tiền dịch vụ), hiện trước ở trang đặt sân, trên trang thanh toán, vé và danh sách đơn của chủ sân:
+- **Hạng thành viên** theo tổng tiền đã trả cho các đơn đặt online trong **12 tháng gần nhất** (trừ phần được hoàn; đơn tại quầy không tính). **Chỉ tính đơn đã kết thúc** (Hoàn thành, hoặc phần tiền không được hoàn của đơn Đã hủy): đơn đã trả tiền nhưng chưa tới giờ chơi chưa được cộng, để không ai trả trước nhiều đơn lấy hạng rồi hủy lấy lại tiền. Giảm giá tự trừ vào **tiền sân** khi đặt (không giảm tiền dịch vụ), hiện trước ở trang đặt sân, trên trang thanh toán, vé và danh sách đơn của chủ sân:
 
   | Hạng | Chi tiêu 12 tháng | Ưu đãi |
   |---|---|---|
@@ -28,19 +31,20 @@
   Tính theo 12 tháng trượt (không reset ngày 1/1) nên lâu không chơi thì hạng tự hạ. Trang *Hồ sơ* hiện hạng hiện tại và số tiền còn thiếu để lên hạng; thanh toán xong mà đủ mốc thì được báo lên hạng. Muốn đổi mốc hoặc % giảm, sửa `DACN/Services/Membership.cs` (`MembershipPolicy`). Đơn đặt trước khi có chức năng này giữ nguyên giá cũ.
 - Tự hủy đơn và được hoàn tiền tự động vào ví: hủy trước giờ chơi ≥ 12 tiếng hoàn 100%, từ 6 đến dưới 12 tiếng hoàn 50%, dưới 6 tiếng không hoàn. Đổi ý trong 10 phút sau khi thanh toán (và trận chưa bắt đầu) thì luôn hoàn 100%. Đã soát vé thì không tự hủy được
 - Đánh giá sân sau khi chơi, lưu sân yêu thích, xem lại sân đã xem gần đây
-- Ghép đội: đăng kèo tìm đồng đội hoặc tìm đối (đội gặp đội), xin vào kèo, đội trưởng duyệt hoặc cho rời đội. Số điện thoại đội trưởng chỉ hiện với người đã được nhận; hệ thống chặn một người có hai trận trùng giờ; kèo bị xóa hoặc đơn sân bị hủy thì mọi người trong kèo được báo
+- Ghép đội: đăng kèo tìm đồng đội hoặc tìm đối (đội gặp đội), xin vào kèo, đội trưởng duyệt hoặc cho rời đội. Kèo tìm đối chỉ nhận đội có số người bằng đội chủ kèo (lệch tối đa 1 người với đội từ 5 người).
+- **Gợi ý kèo phù hợp** (mục *Kèo hợp với bạn*): hệ thống dựng hồ sơ chơi từ lịch sử đặt sân và kèo đã tham gia trong 12 tháng (môn chơi nhiều nhất, tỉnh/thành, giờ hay chơi, trình độ thường chọn). Kèo khác môn hoặc lệch trình độ từ 2 bậc bị loại; kèo còn lại được chấm điểm: cùng môn +40, cùng trình độ +25 (kèo "mọi trình độ" +15, lệch 1 bậc +10), cùng tỉnh +20, bắt đầu trong vòng 1 tiếng quanh giờ hay chơi +10, đã đặt sân +5. Kèo trùng giờ với đơn sân hoặc kèo của chính mình không được gợi ý. Mỗi gợi ý ghi rõ lý do (vd "Cùng môn · Cùng trình độ") Số điện thoại đội trưởng chỉ hiện với người đã được nhận; hệ thống chặn một người có hai trận trùng giờ; kèo bị xóa hoặc đơn sân bị hủy thì mọi người trong kèo được báo
 - Thông báo trong app, trợ lý chat trả lời bằng dữ liệu thật của hệ thống (dùng thêm AI Google Gemini nếu có API key), quên mật khẩu qua email
 
 **Quản lý sân** (chỉ trên các cụm sân được Chủ sân giao)
 - Bảng lịch theo ngày của toàn bộ sân con, đặt sân nhanh tại quầy, soát vé bằng quét QR hoặc nhập mã (chỉ trong ngày chơi)
-- Quản lý đơn, xác nhận thu tiền / chuyển khoản, chuyển sân (khách và người chơi trong kèo được báo), lịch bảo trì sân
+- Quản lý đơn, xác nhận thu tiền tại quầy, chuyển sân (khách và người chơi trong kèo được báo), lịch bảo trì sân
 - Hủy đơn của khách: hoàn 100% vào ví khách, Chủ sân được báo. Đơn khách đã vào sân, hoặc đã trả tiền và đã tới giờ chơi thì chỉ Chủ sân hủy được. Đơn do chính nhân viên đặt để chơi thì theo quy tắc của khách hàng
 - Mở lại đơn do sân hủy nhầm (chưa hoàn tiền, chưa qua giờ chơi, sân còn trống); đơn khách tự hủy thì không mở lại được
 - Ghi nhận *khách không đến* (từ 15 phút sau giờ bắt đầu; đơn đã trả tiền thì giữ tiền, chưa trả thì hủy đơn; bấm nhầm thì bỏ ghi nhận được), lọc đơn *quá giờ chưa thu tiền*, xem *lịch sử thao tác* của từng đơn (ai thu tiền, ai hủy, lúc nào)
 - Thêm sân con, khai báo các sân con dùng chung mặt sân, sửa bảng giá theo khung giờ (hỗ trợ sân mở qua nửa đêm), dịch vụ, ảnh sân; trả lời đánh giá, gỡ đánh giá spam / phản cảm (khách được báo và không đánh giá lại được đơn đó; Chủ sân được báo khi Quản lý gỡ)
 - *Tin nhắn* nội bộ với Chủ sân (có huy hiệu số tin chưa đọc trên thanh menu)
 - Thêm cụm sân mới và yêu cầu xóa cụm sân: cả hai đều **chờ Chủ sân duyệt** (cụm sân mới chỉ hiện cho khách sau khi được duyệt; có thể hủy yêu cầu xóa)
-- Không xem được doanh thu / thống kê, không xuất Excel, không xử lý hoàn tiền, không sửa thông tin cụm sân
+- Không xem được doanh thu / thống kê, không xuất CSV, không xử lý hoàn tiền, không sửa thông tin cụm sân
 
 **Chủ sân** (toàn quyền)
 - Mọi việc của Quản lý sân trên tất cả cụm sân, cộng thêm: tạo / sửa / xóa cụm sân ngay không cần duyệt, thống kê doanh thu, xuất CSV, hoàn tiền, xem và khôi phục đánh giá đã bị gỡ
@@ -71,6 +75,8 @@ Muốn dùng SQL Server khác, sửa `ConnectionStrings:DefaultConnection` trong
 
 Chỉ có ở môi trường Development. Mật khẩu chung: **`Password@123`** (đăng nhập bằng form như tài khoản thường).
 
+Tài khoản mới (đăng ký, cấp Quản lý sân, đổi / đặt lại mật khẩu) cần mật khẩu **tối thiểu 8 ký tự, có chữ hoa, chữ thường và chữ số**; nhập sai 5 lần liên tiếp thì bị tạm khóa 5 phút.
+
 | Vai trò | Email |
 |---|---|
 | Chủ sân (quyền cao nhất) | `admin@gmail.com` |
@@ -88,7 +94,7 @@ Database cũ được tự chuyển sang email mới khi chạy, giữ nguyên m
 
 ## Cấu hình tùy chọn
 
-- **Gửi email thật cho khách hàng** (đặt lại mật khẩu, vé điện tử sau khi thanh toán, xác nhận / từ chối chuyển khoản, hủy đơn, hoàn tiền, nhắc lịch, đổi sân con): điền mục `Smtp` trong file `DACN/smtp.local.json` (ví dụ Gmail: `smtp.gmail.com`, cổng 587, `EnableSsl: true`, dùng *Mật khẩu ứng dụng*). File này nằm trong `.gitignore` và được nạp sau `appsettings.json`; sửa xong có hiệu lực ngay, không cần khởi động lại. Ô `From` để trống thì email được gửi bằng địa chỉ ở ô `User`. Khi chạy trên máy chủ thật có thể dùng biến môi trường `Smtp__Host`, `Smtp__User`, `Smtp__Password`...
+- **Gửi email thật cho khách hàng** (đặt lại mật khẩu, vé điện tử sau khi thanh toán, hủy đơn, hoàn tiền, nhắc lịch, đổi sân con): sao chép `DACN/smtp.local.example.json` thành `DACN/smtp.local.json` rồi điền mục `Smtp` (ví dụ Gmail: `smtp.gmail.com`, cổng 587, `EnableSsl: true`, dùng *Mật khẩu ứng dụng*). File này nằm trong `.gitignore` và được nạp sau `appsettings.json`; sửa xong có hiệu lực ngay, không cần khởi động lại. Ô `From` để trống thì email được gửi bằng địa chỉ ở ô `User`. Khi chạy trên máy chủ thật có thể dùng biến môi trường `Smtp__Host`, `Smtp__User`, `Smtp__Password`...
 - **Trợ lý chat dùng AI Google Gemini** (miễn phí): tạo API key tại [Google AI Studio](https://aistudio.google.com/apikey) rồi lưu vào *user-secrets* của máy (nằm ngoài thư mục project, không lên GitHub). Trong Visual Studio: chuột phải project `DACN` → *Manage User Secrets* → dán `{ "Gemini": { "ApiKey": "key-cua-ban" } }`. Hoặc chạy lệnh tại thư mục gốc:
   ```
   dotnet user-secrets set "Gemini:ApiKey" "key-cua-ban" --project DACN
@@ -115,7 +121,7 @@ Database cũ được tự chuyển sang email mới khi chạy, giữ nguyên m
   - Đã cấu hình VNPay thì chỉ nạp được qua VNPay (không còn nạp giả lập). Muốn quay về nạp giả lập, xóa `VnPay:TmnCode` / `VnPay:HashSecret` khỏi user-secrets.
   - Trên máy chủ dùng biến môi trường `VnPay__TmnCode`, `VnPay__HashSecret`. Khi ký hợp đồng chạy thật với VNPay thì đổi `VnPay:PaymentUrl` (trong `appsettings.json`) sang địa chỉ cổng thật.
 - **Chạy thật (Production):** không tạo tài khoản mẫu. Cần khai báo tài khoản Chủ sân đầu tiên bằng `Seed:OwnerEmail` và `Seed:OwnerPassword` (trong `appsettings.Production.json` hoặc biến môi trường `Seed__OwnerEmail`, `Seed__OwnerPassword`; tên cũ `Seed:AdminEmail` / `Seed:AdminPassword` vẫn dùng được).
-- Ngày giờ đặt sân tính theo đồng hồ của máy chủ, nên máy chủ cần đặt múi giờ Việt Nam (UTC+7).
+- **Múi giờ:** giờ chơi (ngày đặt, giờ bắt đầu / kết thúc, lịch bảo trì, giờ kèo) là giờ Việt Nam; mốc hệ thống (lúc tạo đơn, lúc thanh toán…) lưu theo UTC. Mọi chỗ cần "bây giờ" đều qua `DACN/Services/VnTime.cs` (múi giờ `SE Asia Standard Time` / `Asia/Ho_Chi_Minh`), nên máy chủ đặt múi giờ nào (kể cả UTC khi lên cloud) cũng chạy đúng.
 
 ## Kiểm thử
 
@@ -123,6 +129,11 @@ Database cũ được tự chuyển sang email mới khi chạy, giữ nguyên m
   ```
   dotnet test
   ```
+- Kiểm thử tích hợp trên **SQL Server thật** (`DACN.Tests/SqlServerIntegrationTests.cs`): tự tạo database `SportBookingDb_Test` bằng toàn bộ migration rồi xóa khi xong. Kiểm tra 6 khách bấm đặt cùng một khung giờ thì chỉ 1 đơn thành công, sân ghép đặt song song, chuyển sân đụng độ với đơn mới, khung chưa có giá, lọc sân còn trống, lọc / sắp xếp theo giá và gợi ý kèo (các câu truy vấn được EF dịch ra SQL thật). Máy không có LocalDB thì các test này tự bỏ qua (Skipped); dùng máy chủ khác thì đặt biến môi trường `DACN_TEST_SQL` là chuỗi kết nối.
+
+## Đóng gói bài nộp
+
+Chạy `.\tao_goi_nop.ps1` (PowerShell, tại thư mục chứa `DACN.sln`) để tạo `..\DACN_nop` và `..\DACN_nop.zip`: bỏ `bin`, `obj`, `.vs`, `.git`, ảnh tải lên khi chạy thử, bản sao trùng `DoAnChuyenNganh-main` và **`smtp.local.json` (chứa mật khẩu Gmail)**.
 
 ## Cấu trúc thư mục
 
@@ -137,5 +148,5 @@ DACN/                     Ứng dụng web
   Repositories/           Repository + Unit of Work
   Services/               Nghiệp vụ: đặt sân, thanh toán / hoàn tiền, ví ảo, thông báo, job nền, trợ lý chat
   Views/, wwwroot/        Giao diện Razor, CSS / JS / thư viện
-DACN.Tests/               Unit test (xUnit)
+DACN.Tests/               Unit test + kiểm thử tích hợp SQL Server (xUnit)
 ```

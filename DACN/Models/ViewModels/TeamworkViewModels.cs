@@ -38,6 +38,14 @@ namespace DACN.Models.ViewModels
         public bool IsOpponentSearch => PostType == MatchPostType.FindOpponent;
         public int OpponentSize => Math.Max(1, TotalSlots - CurrentSlots);
         public string HostTeamName => DACN.Services.MatchTeams.HostTeamName(TeamName, CreatorName);
+
+        /// <summary>Kèo gắn với đơn đặt sân trên hệ thống (chắc chắn có sân). False: người đăng tự lo sân.</summary>
+        public bool HasBooking { get; set; }
+
+        // ===== Gợi ý ghép kèo =====
+        /// <summary>Điểm phù hợp (chỉ có ở danh sách gợi ý).</summary>
+        public int? MatchScore { get; set; }
+        public List<string> MatchReasons { get; set; } = new();
     }
 
     public class TeamworkIndexViewModel
@@ -53,6 +61,11 @@ namespace DACN.Models.ViewModels
         public int TotalOpenMatches { get; set; }
         public int TotalTeammateRecruiting { get; set; }
         public int TotalOpponentSearching { get; set; }
+
+        /// <summary>Hồ sơ chơi suy ra từ lịch sử (null khi chưa đăng nhập).</summary>
+        public DACN.Services.MatchProfile? Profile { get; set; }
+        /// <summary>Kèo gợi ý cho người đang xem, xếp theo điểm phù hợp.</summary>
+        public List<MatchPostCardDto> Suggestions { get; set; } = new();
     }
 
     public class CreateMatchPostViewModel
@@ -93,7 +106,7 @@ namespace DACN.Models.ViewModels
 
         [Required(ErrorMessage = "Ngày thi đấu không được để trống")]
         [Display(Name = "Ngày thi đấu")]
-        public DateOnly MatchDate { get; set; } = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
+        public DateOnly MatchDate { get; set; } = DateOnly.FromDateTime(DACN.Services.VnTime.Today.AddDays(1));
 
         [Required(ErrorMessage = "Giờ bắt đầu không được để trống")]
         [Display(Name = "Giờ bắt đầu")]

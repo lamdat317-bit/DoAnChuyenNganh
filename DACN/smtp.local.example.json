@@ -1,0 +1,12 @@
+{
+  "_ghi_chu": "Sao chép file này thành smtp.local.json (đã nằm trong .gitignore) rồi điền tài khoản gửi mail. Với Gmail: bật xác minh 2 bước, tạo Mật khẩu ứng dụng và dán vào Password. Không nộp / đẩy smtp.local.json lên Git.",
+  "Smtp": {
+    "Host": "smtp.gmail.com",
+    "Port": 587,
+    "EnableSsl": true,
+    "User": "ten-tai-khoan@gmail.com",
+    "Password": "mat-khau-ung-dung-16-ky-tu",
+    "From": "ten-tai-khoan@gmail.com",
+    "FromName": "DatSan247"
+  }
+}

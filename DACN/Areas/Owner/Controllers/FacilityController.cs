@@ -19,7 +19,7 @@ namespace DACN.Areas.Owner.Controllers
     /// <summary>
     /// Khu vận hành sân. Quản lý sân chỉ thấy các cụm sân được giao; Chủ sân thấy tất cả.
     /// Các chức năng chỉ Chủ sân được dùng được đánh dấu [Authorize(Roles = AppRoles.Owner)]:
-    /// tạo / sửa / xóa cụm sân, thống kê doanh thu, xuất Excel, hoàn tiền, cấu hình thông báo, giao quản lý.
+    /// tạo / sửa / xóa cụm sân, thống kê doanh thu, xuất CSV, hoàn tiền, cấu hình thông báo, giao quản lý.
     /// </summary>
     [Area("Owner")]
     [Authorize(Roles = AppRoles.Staff)]
@@ -114,7 +114,7 @@ namespace DACN.Areas.Owner.Controllers
                     .Where(u => requesterIds.Contains(u.Id))
                     .ToDictionaryAsync(u => u.Id, u => u.FullName);
 
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(VnTime.Today);
             var todayBookings = await _unitOfWork.Bookings.Query()
                 .Where(b => courtIds.Contains(b.CourtId) && b.BookingDate == today)
                 .ToListAsync();
@@ -126,7 +126,7 @@ namespace DACN.Areas.Owner.Controllers
                 ViewBag.TodayRevenue = todayBookings.Sum(BookingRules.RevenueOf);
 
             // Lịch bảo trì đang diễn ra / sắp tới của từng sân con (hiện nhãn trên thẻ sân)
-            var now = DateTime.Now;
+            var now = VnTime.Now;
             // Sân con dùng chung mặt sân (vd sân 7 ghép từ 2 sân 5)
             ViewBag.SharedCourts = new SharedCourtMap(await _unitOfWork.Context.CourtLinks.AsNoTracking()
                 .Where(l => courtIds.Contains(l.CourtId)).ToListAsync());
@@ -242,7 +242,7 @@ namespace DACN.Areas.Owner.Controllers
             }
             else
             {
-                selectedDate = DateOnly.FromDateTime(DateTime.Today);
+                selectedDate = DateOnly.FromDateTime(VnTime.Today);
             }
 
             try
@@ -254,7 +254,7 @@ namespace DACN.Areas.Owner.Controllers
                 ViewBag.SelectedDate = selectedDate.ToString("yyyy-MM-dd");
                 ViewBag.PrevDate = selectedDate.AddDays(-1).ToString("yyyy-MM-dd");
                 ViewBag.NextDate = selectedDate.AddDays(1).ToString("yyyy-MM-dd");
-                ViewBag.TodayDate = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
+                ViewBag.TodayDate = DateOnly.FromDateTime(VnTime.Today).ToString("yyyy-MM-dd");
                 return View(scheduleModel);
             }
             catch (Exception ex)
@@ -330,7 +330,7 @@ namespace DACN.Areas.Owner.Controllers
             // Tạm ngưng chỉ chặn đơn mới: các đơn đã đặt vẫn còn hiệu lực nên phải nhắc xử lý, không thì khách tới mà sân đóng
             if (!court.IsActive)
             {
-                var upcoming = await _courtOps.GetAffectedBookingsAsync(courtId, DateTime.Now, DateTime.Now.AddYears(1), includeShared: false);
+                var upcoming = await _courtOps.GetAffectedBookingsAsync(courtId, VnTime.Now, VnTime.Now.AddYears(1), includeShared: false);
                 if (upcoming.Count > 0)
                 {
                     var sample = string.Join(", ", upcoming.Take(5).Select(b => $"#BK-{b.Id} ({b.BookingDate:dd/MM} {BookingRules.Hm(b.StartTime)})"));
@@ -517,7 +517,6 @@ namespace DACN.Areas.Owner.Controllers
 
             // Số đơn cần xử lý (hiện huy hiệu trên tab lọc)
             var scope = _unitOfWork.Bookings.Query().Where(b => b.Court != null && facilityIds.Contains(b.Court.FacilityId));
-            ViewBag.VerifyCount = await scope.CountAsync(b => b.PaymentStatus == PaymentStatus.AwaitingVerification && b.Status != BookingStatus.Cancelled);
             ViewBag.RefundCount = await scope.CountAsync(b => b.PaymentStatus == PaymentStatus.RefundPending);
             ViewBag.OverdueCount = await OverdueUnpaid(scope).CountAsync();
 
@@ -550,7 +549,7 @@ namespace DACN.Areas.Owner.Controllers
         /// <summary>Đơn đã qua giờ chơi mà chưa thu tiền và cũng chưa ghi nhận khách không đến: nhân viên cần xử lý.</summary>
         private static IQueryable<Booking> OverdueUnpaid(IQueryable<Booking> query)
         {
-            var now = DateTime.Now;
+            var now = VnTime.Now;
             var today = DateOnly.FromDateTime(now);
             var nowTime = now.TimeOfDay;
             return query.Where(b => b.PaymentStatus == PaymentStatus.Unpaid
@@ -580,11 +579,7 @@ namespace DACN.Areas.Owner.Controllers
 
             if (!string.IsNullOrEmpty(status))
             {
-                if (status == "verify")
-                {
-                    query = query.Where(b => b.PaymentStatus == PaymentStatus.AwaitingVerification && b.Status != BookingStatus.Cancelled);
-                }
-                else if (status == "refund")
+                if (status == "refund")
                 {
                     query = query.Where(b => b.PaymentStatus == PaymentStatus.RefundPending);
                 }
@@ -641,7 +636,6 @@ namespace DACN.Areas.Owner.Controllers
             {
                 PaymentStatus.Unpaid => "Chưa thanh toán",
                 PaymentStatus.Paid => "Đã thanh toán",
-                PaymentStatus.AwaitingVerification => "Chờ kiểm tra biên lai",
                 PaymentStatus.RefundPending => "Chờ hoàn tiền",
                 PaymentStatus.Refunded => "Đã hoàn tiền",
                 _ => s.ToString()
@@ -667,7 +661,7 @@ namespace DACN.Areas.Owner.Controllers
                     Csv(PayText(b.PaymentStatus)),
                     Csv(b.PaymentMethod),
                     Csv(b.NoShowAt != null ? "Có" : ""),
-                    Csv(b.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))
+                    Csv(VnTime.FromUtc(b.CreatedAt).ToString("dd/MM/yyyy HH:mm"))
                 });
                 sb.AppendLine();
             }
@@ -675,7 +669,7 @@ namespace DACN.Areas.Owner.Controllers
             // BOM UTF-8 để Excel hiển thị đúng tiếng Việt
             var bytes = System.Text.Encoding.UTF8.GetPreamble()
                 .Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
-            return File(bytes, "text/csv; charset=utf-8", $"don-dat-san-{DateTime.Now:yyyyMMdd-HHmm}.csv");
+            return File(bytes, "text/csv; charset=utf-8", $"don-dat-san-{VnTime.Now:yyyyMMdd-HHmm}.csv");
         }
 
         // 7. Cập nhật trạng thái đơn đặt sân (Duyệt / Xác nhận thanh toán tiền mặt / Hủy)
@@ -688,7 +682,7 @@ namespace DACN.Areas.Owner.Controllers
 
             if (status == BookingStatus.Cancelled && booking.Status != BookingStatus.Cancelled)
             {
-                // Chủ sân / Admin hủy: hoàn 100% tự động vào ví khách (đơn trả bằng ví)
+                // Chủ sân / Quản lý sân hủy: hoàn 100% tự động vào ví khách (đơn trả bằng ví)
                 var cancel = await payments.CancelBookingAsync(bookingId, GetCurrentUserId(), null);
                 TempData[cancel.Success ? "SuccessMessage" : "ErrorMessage"] = cancel.Message;
             }
@@ -892,7 +886,7 @@ namespace DACN.Areas.Owner.Controllers
                 .Include(f => f.Courts)
                 .FirstAsync(f => f.Id == facilityId);
             var ids = facility.Courts.Select(c => c.Id).ToList();
-            var now = DateTime.Now;
+            var now = VnTime.Now;
 
             var all = await _unitOfWork.Context.CourtMaintenances.AsNoTracking()
                 .Include(m => m.Court)
@@ -958,7 +952,7 @@ namespace DACN.Areas.Owner.Controllers
             if (m == null || !await CanManageCourtAsync(m.CourtId)) return DenyAccess();
 
             await _courtOps.DeleteMaintenanceAsync(maintenanceId);
-            TempData["SuccessMessage"] = m.EndAt > DateTime.Now && m.StartAt <= DateTime.Now
+            TempData["SuccessMessage"] = m.EndAt > VnTime.Now && m.StartAt <= VnTime.Now
                 ? "Đã kết thúc bảo trì, sân nhận đặt trở lại."
                 : "Đã xóa lịch bảo trì.";
             return RedirectToAction(nameof(Maintenance), new { facilityId });
@@ -969,7 +963,7 @@ namespace DACN.Areas.Owner.Controllers
         public async Task<IActionResult> CheckIn(string? code)
         {
             var facilityIds = await ManagedFacilities().Select(f => f.Id).ToListAsync();
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = DateOnly.FromDateTime(VnTime.Now);
 
             ViewBag.Code = code;
             if (!string.IsNullOrWhiteSpace(code))
@@ -1017,7 +1011,7 @@ namespace DACN.Areas.Owner.Controllers
                 .FirstOrDefaultAsync(b => b.Id == bookingId);
             if (booking == null || booking.Court == null || !await CanManageFacilityAsync(booking.Court.FacilityId)) return DenyAccess();
 
-            var block = BookingRules.GetCheckInBlockReason(booking, DateTime.Now);
+            var block = BookingRules.GetCheckInBlockReason(booking, VnTime.Now);
             if (block != null)
             {
                 TempData["ErrorMessage"] = block;
@@ -1308,7 +1302,7 @@ namespace DACN.Areas.Owner.Controllers
                 facilityIds = new List<int> { facilityId.Value };
             }
 
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(VnTime.Today);
             var from = today.AddDays(-(range - 1));
             var prevFrom = from.AddDays(-range);
             var yearFrom = new DateOnly(today.Year, today.Month, 1).AddMonths(-11);
@@ -1726,7 +1720,7 @@ namespace DACN.Areas.Owner.Controllers
             if (ModelState.IsValid)
             {
                 var newHours = new Facility { OpeningTime = model.OpeningTime, ClosingTime = model.ClosingTime };
-                var today = DateOnly.FromDateTime(DateTime.Today);
+                var today = DateOnly.FromDateTime(VnTime.Today);
                 var holdThreshold = BookingRules.HoldThreshold(DateTime.UtcNow);
                 var upcoming = await _unitOfWork.Bookings.Query()
                     .Where(BookingRules.IsActive(holdThreshold))
@@ -1793,7 +1787,7 @@ namespace DACN.Areas.Owner.Controllers
         /// <summary>Lý do cụm sân chưa xóa được (null = xóa được): còn lịch đặt sắp tới, hoặc đã có lịch sử đặt sân.</summary>
         private async Task<string?> DeleteBlockerAsync(int facilityId)
         {
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(VnTime.Today);
             var holdThreshold = BookingRules.HoldThreshold(DateTime.UtcNow);
             var facilityBookings = _unitOfWork.Bookings.Query()
                 .Where(b => b.Court != null && b.Court.FacilityId == facilityId);
@@ -1899,19 +1893,6 @@ namespace DACN.Areas.Owner.Controllers
                 ? $"Đã từ chối yêu cầu xóa, giữ lại cụm sân \"{facility.Name}\"."
                 : $"Đã hủy yêu cầu xóa cụm sân \"{facility.Name}\".";
             return BackTo(returnUrl);
-        }
-
-        // 12. Xác nhận / từ chối biên lai chuyển khoản của khách
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> VerifyPayment(int bookingId, bool approve, string? reason)
-        {
-            var booking = await _unitOfWork.Bookings.Query().FirstOrDefaultAsync(b => b.Id == bookingId);
-            if (booking == null || !await CanManageCourtAsync(booking.CourtId)) return DenyAccess();
-
-            var result = await _bookingService.VerifyPaymentAsync(bookingId, approve, reason, GetCurrentUserId());
-            TempData[result.IsSuccess ? "SuccessMessage" : "ErrorMessage"] = result.Message;
-            return BackToReferer(nameof(Bookings));
         }
 
         // 13. Danh sách đơn bị hủy cần hoàn tiền / đã hoàn tiền — chỉ Chủ sân

@@ -63,7 +63,7 @@ namespace DACN.Data
             if (customers.Count == 0) return;
 
             var rnd = new Random(2026);
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(DACN.Services.VnTime.Today);
             int[] startHours = { 6, 7, 8, 9, 15, 16, 17, 17, 18, 18, 19, 19, 19, 20, 20, 21 };
             var newBookings = new List<Booking>();
 
@@ -85,12 +85,13 @@ namespace DACN.Data
                     if (await context.Bookings.AnyAsync(b => b.CourtId == court.Id && b.BookingDate == date && b.StartTime < end && b.EndTime > start))
                         continue;
 
-                    var price = Services.BookingRules.CalculatePrice(court.TimeSlots, start, end);
-                    if (price <= 0) price = 200000m * (decimal)(end - start).TotalHours;
+                    // Khung giờ chưa có giá thì không tạo đơn mẫu (giống quy tắc khi khách đặt thật)
+                    if (Services.BookingRules.CalculatePrice(court.TimeSlots, start, end) is not { } price || price <= 0)
+                        continue;
 
                     var customer = customers[rnd.Next(customers.Count)];
                     bool cancelled = rnd.Next(100) < 8;
-                    var createdAt = date.ToDateTime(TimeOnly.MinValue).AddDays(-rnd.Next(1, 4)).ToUniversalTime();
+                    var createdAt = DACN.Services.VnTime.ToUtc(date.ToDateTime(TimeOnly.MinValue).AddDays(-rnd.Next(1, 4)));
 
                     newBookings.Add(new Booking
                     {
@@ -130,7 +131,7 @@ namespace DACN.Data
                     Rating = rating,
                     Comment = comment,
                     OwnerReply = rating <= 3 ? "Cảm ơn bạn đã góp ý, sân sẽ cải thiện sớm nhất!" : null,
-                    CreatedAt = b.BookingDate.ToDateTime(TimeOnly.FromTimeSpan(b.EndTime)).AddHours(2).ToUniversalTime()
+                    CreatedAt = DACN.Services.VnTime.ToUtc(b.BookingDate.ToDateTime(TimeOnly.FromTimeSpan(b.EndTime)).AddHours(2))
                 });
             }
             await context.SaveChangesAsync();

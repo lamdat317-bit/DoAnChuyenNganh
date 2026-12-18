@@ -41,7 +41,7 @@ namespace DACN.Services
             if (ago < TimeSpan.FromHours(1)) return $"Truy cập {(int)ago.TotalMinutes} phút trước";
             if (ago < TimeSpan.FromDays(1)) return $"Truy cập {(int)ago.TotalHours} giờ trước";
             if (ago < TimeSpan.FromDays(30)) return $"Truy cập {(int)ago.TotalDays} ngày trước";
-            return $"Truy cập {DateTime.SpecifyKind(seen, DateTimeKind.Utc).ToLocalTime():dd/MM/yyyy}";
+            return $"Truy cập {VnTime.FromUtc(seen):dd/MM/yyyy}";
         }
 
         public static string CacheKey(string userId) => "presence:" + userId;

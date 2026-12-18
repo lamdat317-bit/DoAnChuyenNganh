@@ -55,8 +55,8 @@ namespace DACN.Services
             var facilityCards = facilities.Select(f =>
             {
                 var allSlots = f.Courts.SelectMany(c => c.TimeSlots).ToList();
-                decimal minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : BookingRules.DefaultPricePerHour;
-                decimal maxPrice = allSlots.Any() ? allSlots.Max(s => s.Price) : BookingRules.DefaultPricePerHour;
+                decimal minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : 0m; // 0 = chưa có bảng giá
+                decimal maxPrice = allSlots.Any() ? allSlots.Max(s => s.Price) : 0m;
 
                 return new FacilityCardDto
                 {
@@ -81,7 +81,7 @@ namespace DACN.Services
             }).ToList();
 
             var totalCourts = await _unitOfWork.Courts.Query().CountAsync(c => c.IsActive);
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(VnTime.Today);
             var todayBookings = await _unitOfWork.Bookings.Query().CountAsync(b => b.BookingDate == today);
 
             var hotMatches = await _unitOfWork.MatchPosts.Query()
@@ -175,77 +175,134 @@ namespace DACN.Services
             return Url("1529900748604-07564a03e7a6");
         }
 
-        public async Task<List<FacilityCardDto>> SearchFacilitiesAsync(int? sportTypeId, string? keyword, int? cityId = null, string? sortBy = null)
+        /// <summary>
+        /// Tìm cụm sân. Toàn bộ lọc, sắp xếp, đếm và phân trang chạy trong SQL; chỉ đọc đúng các cột cần cho thẻ sân
+        /// của trang hiện tại (không nạp mọi sân con, khung giá, đánh giá vào bộ nhớ như trước).
+        /// Bản đồ cần mọi kết quả nên đọc thêm một truy vấn hẹp: Id, tên, tọa độ, giá thấp nhất.
+        /// </summary>
+        public async Task<FacilitySearchResult> SearchAsync(FacilitySearchQuery q)
         {
-            var query = _unitOfWork.Facilities.Query()
-                .Where(f => f.ApprovalStatus == FacilityApprovalStatus.Approved)
-                .Include(f => f.SportType)
-                .Include(f => f.City)
-                .Include(f => f.Courts)
-                    .ThenInclude(c => c.TimeSlots)
-                .Include(f => f.Reviews)
-                .AsQueryable();
+            var db = _unitOfWork.Context;
+            var query = db.Facilities.AsNoTracking().Where(f => f.ApprovalStatus == FacilityApprovalStatus.Approved);
 
-            if (sportTypeId.HasValue && sportTypeId.Value > 0)
+            if (q.Ids != null) query = query.Where(f => q.Ids.Contains(f.Id));
+            if (q.SportTypeId is > 0) query = query.Where(f => f.SportTypeId == q.SportTypeId);
+            if (q.CityId is > 0) query = query.Where(f => f.CityId == q.CityId);
+            if (!string.IsNullOrWhiteSpace(q.Keyword))
             {
-                query = query.Where(f => f.SportTypeId == sportTypeId.Value);
+                // Cột nvarchar dùng collation không phân biệt hoa thường nên không cần ToLower (giữ được chỉ mục)
+                var keyword = q.Keyword.Trim();
+                query = query.Where(f => f.Name.Contains(keyword) || f.Address.Contains(keyword)
+                                         || (f.DistrictName != null && f.DistrictName.Contains(keyword)));
             }
 
-            if (cityId.HasValue && cityId.Value > 0)
+            // Khoảng giá: theo giá thấp nhất của cụm sân; cụm chưa có bảng giá không lọt vào khi có lọc giá
+            if (q.MinPrice is > 0)
+                query = query.Where(f => f.Courts.SelectMany(c => c.TimeSlots).Min(t => (decimal?)t.Price) >= q.MinPrice);
+            if (q.MaxPrice is > 0)
+                query = query.Where(f => f.Courts.SelectMany(c => c.TimeSlots).Min(t => (decimal?)t.Price) <= q.MaxPrice);
+
+            if (q.HasFreeFilter) query = WhereHasFreeCourt(query, q.FreeDate!.Value, q.FreeFrom!.Value, q.FreeTo!.Value);
+
+            var rows = query.Select(f => new
             {
-                query = query.Where(f => f.CityId == cityId.Value);
-            }
+                f.Id, f.Name, f.Address, f.DistrictName, f.Latitude, f.Longitude, f.OpeningTime, f.ClosingTime,
+                SportName = f.SportType != null ? f.SportType.Name : null,
+                IconCss = f.SportType != null ? f.SportType.IconCss : null,
+                CityName = f.City != null ? f.City.Name : null,
+                CourtCount = f.Courts.Count,
+                FirstActiveCourtId = f.Courts.Where(c => c.IsActive).OrderBy(c => c.Id).Select(c => (int?)c.Id).FirstOrDefault(),
+                FirstCourtId = f.Courts.OrderBy(c => c.Id).Select(c => (int?)c.Id).FirstOrDefault(),
+                MinPrice = f.Courts.SelectMany(c => c.TimeSlots).Min(t => (decimal?)t.Price),
+                MaxPrice = f.Courts.SelectMany(c => c.TimeSlots).Max(t => (decimal?)t.Price),
+                ReviewCount = f.Reviews.Count(),
+                AverageRating = f.Reviews.Average(r => (double?)r.Rating)
+            });
 
-            if (!string.IsNullOrWhiteSpace(keyword))
+            rows = (q.SortBy ?? "").ToLowerInvariant() switch
             {
-                var lower = keyword.Trim().ToLower();
-                query = query.Where(f => f.Name.ToLower().Contains(lower) || f.Address.ToLower().Contains(lower));
-            }
+                // Cụm chưa có giá luôn đứng cuối khi sắp theo giá
+                "price_asc" => rows.OrderBy(r => r.MinPrice == null).ThenBy(r => r.MinPrice).ThenBy(r => r.Id),
+                "price_desc" => rows.OrderBy(r => r.MinPrice == null).ThenByDescending(r => r.MinPrice).ThenBy(r => r.Id),
+                "courts" => rows.OrderByDescending(r => r.CourtCount).ThenBy(r => r.Id),
+                "rating" => rows.OrderByDescending(r => r.AverageRating ?? 0).ThenByDescending(r => r.ReviewCount).ThenBy(r => r.Id),
+                _ => rows.OrderBy(r => r.Id)
+            };
 
-            var list = await query.OrderBy(f => f.Id).AsNoTracking().AsSplitQuery().ToListAsync();
-            var covers = await GetCoverMapAsync(list.Select(f => f.Id));
+            int total = await rows.CountAsync();
+            // Lọc theo danh sách Id (sân yêu thích) thì lấy hết trong 1 trang
+            int pageSize = q.Ids != null ? Math.Max(1, q.Ids.Count) : Math.Clamp(q.PageSize, 1, 100);
+            int totalPages = Math.Max(1, (int)Math.Ceiling(total / (double)pageSize));
+            int page = Math.Clamp(q.Page, 1, totalPages);
 
-            var dtos = list.Select(f =>
+            var pageRows = await rows.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+            var covers = await GetCoverMapAsync(pageRows.Select(r => r.Id));
+            var items = pageRows.Select(r => new FacilityCardDto
             {
-                var allSlots = f.Courts.SelectMany(c => c.TimeSlots).ToList();
-                decimal minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : BookingRules.DefaultPricePerHour;
-                decimal maxPrice = allSlots.Any() ? allSlots.Max(s => s.Price) : BookingRules.DefaultPricePerHour;
-
-                return new FacilityCardDto
-                {
-                    Id = f.Id,
-                    Name = f.Name,
-                    Address = f.Address,
-                    SportTypeName = f.SportType?.Name ?? "Thể thao",
-                    IconCss = f.SportType?.IconCss,
-                    CityName = f.City?.Name,
-                    DistrictName = f.DistrictName,
-                    ImageUrl = covers.TryGetValue(f.Id, out var coverId) ? PhotoUrl(coverId) : GetSportCoverImage(f.SportType?.Name, f.Id),
-                    CourtCount = f.Courts.Count,
-                    FirstCourtId = f.Courts.FirstOrDefault(c => c.IsActive)?.Id ?? f.Courts.FirstOrDefault()?.Id ?? 0,
-                    MinPrice = minPrice,
-                    MaxPrice = maxPrice,
-                    OpeningHours = BookingRules.OpenHoursText(f),
-                    Latitude = f.Latitude,
-                    Longitude = f.Longitude,
-                    ReviewCount = f.Reviews.Count,
-                    AverageRating = f.Reviews.Count > 0 ? Math.Round(f.Reviews.Average(r => r.Rating), 1) : 0
-                };
+                Id = r.Id,
+                Name = r.Name,
+                Address = r.Address,
+                SportTypeName = r.SportName ?? "Thể thao",
+                IconCss = r.IconCss,
+                CityName = r.CityName,
+                DistrictName = r.DistrictName,
+                ImageUrl = covers.TryGetValue(r.Id, out var coverId) ? PhotoUrl(coverId) : GetSportCoverImage(r.SportName, r.Id),
+                CourtCount = r.CourtCount,
+                FirstCourtId = r.FirstActiveCourtId ?? r.FirstCourtId ?? 0,
+                MinPrice = r.MinPrice ?? 0m, // 0 = chưa có bảng giá
+                MaxPrice = r.MaxPrice ?? 0m,
+                OpeningHours = BookingRules.OpenHoursText(new Facility { OpeningTime = r.OpeningTime, ClosingTime = r.ClosingTime }),
+                Latitude = r.Latitude,
+                Longitude = r.Longitude,
+                ReviewCount = r.ReviewCount,
+                AverageRating = r.AverageRating.HasValue ? Math.Round(r.AverageRating.Value, 1) : 0
             }).ToList();
 
-            if (!string.IsNullOrEmpty(sortBy))
+            var map = new List<FacilityMapPoint>();
+            if (q.IncludeMap)
             {
-                dtos = sortBy.ToLower() switch
-                {
-                    "price_asc" => dtos.OrderBy(d => d.MinPrice).ToList(),
-                    "price_desc" => dtos.OrderByDescending(d => d.MinPrice).ToList(),
-                    "courts" => dtos.OrderByDescending(d => d.CourtCount).ToList(),
-                    "rating" => dtos.OrderByDescending(d => d.AverageRating).ThenByDescending(d => d.ReviewCount).ToList(),
-                    _ => dtos
-                };
+                var points = await rows.Where(r => r.Latitude != null && r.Longitude != null)
+                    .Select(r => new { r.Id, r.Name, r.Address, r.SportName, r.MinPrice, r.ReviewCount, r.AverageRating,
+                        r.Latitude, r.Longitude, r.FirstActiveCourtId, r.FirstCourtId })
+                    .ToListAsync();
+                map = points.Where(p => FacilityMap.HasCoordinates(p.Latitude, p.Longitude))
+                    .Select(p => new FacilityMapPoint(p.Id, p.Name, p.Address, p.SportName ?? "Thể thao", p.MinPrice ?? 0m,
+                        p.ReviewCount > 0 ? p.AverageRating : null, p.Latitude!.Value, p.Longitude!.Value, p.FirstActiveCourtId ?? p.FirstCourtId ?? 0))
+                    .ToList();
             }
 
-            return dtos;
+            return new FacilitySearchResult(items, total, page, totalPages, map);
+        }
+
+        /// <summary>
+        /// Chỉ giữ cụm sân còn ít nhất 1 sân con đặt được trọn khung [from, to) ngày <paramref name="date"/>:
+        /// khung nằm trong giờ mở cửa, sân đang hoạt động, không có đơn còn hiệu lực hay lịch bảo trì trên chính sân
+        /// đó hoặc sân dùng chung mặt sân (CourtLink), và bảng giá phủ kín khung giờ (cùng quy tắc với lúc đặt sân).
+        /// </summary>
+        private IQueryable<Facility> WhereHasFreeCourt(IQueryable<Facility> query, DateOnly date, TimeSpan from, TimeSpan to)
+        {
+            var db = _unitOfWork.Context;
+            var startAt = BookingRules.At(date, from);
+            var endAt = BookingRules.At(date, to);
+            var bookings = db.Bookings
+                .Where(BookingRules.IsActive(BookingRules.SlotReleaseThreshold(DateTime.UtcNow)))
+                .Where(b => b.BookingDate == date && b.StartTime < to && b.EndTime > from);
+            var maintenances = db.CourtMaintenances.Where(m => m.StartAt < endAt && m.EndAt > startAt);
+            var links = db.CourtLinks;
+
+            return query.Where(f =>
+                (f.ClosingTime > f.OpeningTime
+                    ? f.OpeningTime <= from && to <= f.ClosingTime
+                    : from >= f.OpeningTime || to <= f.ClosingTime) // sân mở qua đêm
+                && f.Courts.Any(c => c.IsActive
+                    && !bookings.Any(b => b.CourtId == c.Id
+                        || links.Any(l => (l.CourtId == c.Id && l.LinkedCourtId == b.CourtId) || (l.LinkedCourtId == c.Id && l.CourtId == b.CourtId)))
+                    && !maintenances.Any(m => m.CourtId == c.Id
+                        || links.Any(l => (l.CourtId == c.Id && l.LinkedCourtId == m.CourtId) || (l.LinkedCourtId == c.Id && l.CourtId == m.CourtId)))
+                    // Bảng giá phủ kín [from, to): mốc "from" có giá, và mọi điểm kết thúc khung giá nằm giữa khoảng đều có khung khác nối tiếp
+                    && c.TimeSlots.Any(t => t.StartTime <= from && t.EndTime > from)
+                    && !c.TimeSlots.Any(e => e.EndTime > from && e.EndTime < to
+                        && !c.TimeSlots.Any(t => t.StartTime <= e.EndTime && t.EndTime > e.EndTime))));
         }
 
         public async Task<List<Facility>> GetOwnerFacilitiesAsync(string ownerId)

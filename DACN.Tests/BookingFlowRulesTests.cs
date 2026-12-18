@@ -136,7 +136,7 @@ public class BookingFlowRulesTests
     [InlineData(BookingStatus.Completed, PaymentStatus.Paid, true)]      // job nền đã tự chuyển Hoàn thành
     [InlineData(BookingStatus.Pending, PaymentStatus.Unpaid, false)]
     [InlineData(BookingStatus.Cancelled, PaymentStatus.Refunded, false)]
-    [InlineData(BookingStatus.Confirmed, PaymentStatus.AwaitingVerification, false)]
+    [InlineData(BookingStatus.Confirmed, PaymentStatus.RefundPending, false)]   // đang chờ hoàn tiền: xử lý tiền trước
     public void KhongDen_TheoTrangThaiDon(BookingStatus status, PaymentStatus payment, bool ok)
     {
         Assert.Equal(ok, BookingRules.GetNoShowBlockReason(Don(status: status, payment: payment), Now) == null);

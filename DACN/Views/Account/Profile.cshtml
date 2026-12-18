@@ -25,7 +25,7 @@
                     </div>
                 </div>
             </div>
-            <div class="small text-muted pb-1">Tham gia từ @u.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</div>
+            <div class="small text-muted pb-1">Tham gia từ @DACN.Services.VnTime.FromUtc(u.CreatedAt).ToString("dd/MM/yyyy")</div>
         </div>
     </div>
 
@@ -174,8 +174,8 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="NewPassword">Mật khẩu mới</label>
-                        <input type="password" id="NewPassword" name="NewPassword" class="form-control" required minlength="6" autocomplete="new-password" />
-                        <div class="form-text">Tối thiểu 6 ký tự.</div>
+                        <input type="password" id="NewPassword" name="NewPassword" class="form-control" required minlength="8" autocomplete="new-password" />
+                        <div class="form-text">Tối thiểu 8 ký tự, có chữ hoa, chữ thường và chữ số.</div>
                     </div>
                     <div class="mb-4">
                         <label class="form-label" for="ConfirmNewPassword">Nhập lại mật khẩu mới</label>

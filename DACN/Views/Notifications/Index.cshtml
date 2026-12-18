@@ -40,7 +40,7 @@
                     <span class="min-w-0 flex-grow-1">
                         <span class="d-flex justify-content-between gap-2">
                             <span class="fw-semibold text-ink">@n.Title</span>
-                            <span class="small text-muted text-nowrap">@n.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                            <span class="small text-muted text-nowrap">@DACN.Services.VnTime.FromUtc(n.CreatedAt).ToString("dd/MM/yyyy HH:mm")</span>
                         </span>
                         @if (!string.IsNullOrEmpty(n.Message))
                         {

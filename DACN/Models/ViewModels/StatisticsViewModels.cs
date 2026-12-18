@@ -17,7 +17,7 @@ namespace DACN.Models.ViewModels
         public decimal Spent { get; set; }
     }
 
-    /// <summary>Thống kê doanh thu cho Chủ sân (hoặc Admin xem toàn hệ thống).</summary>
+    /// <summary>Thống kê doanh thu cho Chủ sân (một cụm sân hoặc toàn hệ thống).</summary>
     public class RevenueStatisticsViewModel
     {
         public int? SelectedFacilityId { get; set; }
@@ -43,7 +43,7 @@ namespace DACN.Models.ViewModels
             PreviousRevenue == 0 ? (TotalRevenue > 0 ? 100 : 0) : (double)((TotalRevenue - PreviousRevenue) / PreviousRevenue * 100);
     }
 
-    /// <summary>Trang tổng quan của Admin.</summary>
+    /// <summary>Trang tổng quan hệ thống của Chủ sân (khu vực /Admin).</summary>
     public class AdminDashboardViewModel
     {
         public int TotalUsers { get; set; }

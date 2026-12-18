@@ -59,7 +59,7 @@
                                     {
                                         <span class="badge-soft danger"><i class="bi bi-x-circle"></i> Đã hủy</span>
                                     }
-                                    else if (post.IsFinished(DateTime.Now))
+                                    else if (post.IsFinished(DACN.Services.VnTime.Now))
                                     {
                                         <span class="badge-soft info"><i class="bi bi-flag"></i> Đã kết thúc</span>
                                     }
@@ -134,7 +134,7 @@
                         var post = req.MatchPost;
                         if (post == null) continue;
                         var isOpp = post.IsOpponentSearch();
-                        var started = post.StartsAt() <= DateTime.Now;
+                        var started = post.StartsAt() <= DACN.Services.VnTime.Now;
                         var accepted = req.Status == JoinRequestStatus.Accepted;
                         <div class="col-md-6 col-xl-4">
                             <div class="card match-card @(isOpp ? "opponent" : "")">
@@ -148,7 +148,7 @@
                                     {
                                         <span class="badge-soft danger"><i class="bi bi-calendar-x"></i> Kèo đã hủy</span>
                                     }
-                                    else if (accepted && post.IsFinished(DateTime.Now))
+                                    else if (accepted && post.IsFinished(DACN.Services.VnTime.Now))
                                     {
                                         <span class="badge-soft info"><i class="bi bi-flag"></i> Đã kết thúc</span>
                                     }

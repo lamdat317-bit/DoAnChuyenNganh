@@ -47,9 +47,6 @@ namespace DACN.Services
         /// </summary>
         Task<BookingResult> CheckPayableAsync(int bookingId);
 
-        /// <summary>Chủ sân xác nhận / từ chối biên lai chuyển khoản (đơn cũ trả bằng chuyển khoản, trước khi có ví).</summary>
-        Task<BookingResult> VerifyPaymentAsync(int bookingId, bool approve, string? reason, string? actorId = null);
-
         /// <summary>Chủ sân xác nhận đã hoàn tiền tay cho đơn bị hủy (đơn trả bằng ví: xem IPaymentService.RefundToWalletAsync).</summary>
         Task<BookingResult> MarkRefundedAsync(int bookingId, string? note, string? actorId = null);
 

@@ -9,7 +9,7 @@ public class MembershipPolicyTests
 {
     private static readonly DateTime Now = new(2026, 12, 16, 10, 0, 0, DateTimeKind.Utc);
 
-    private static Booking Paid(decimal amount, DateTime paidAt, BookingStatus status = BookingStatus.Confirmed) => new()
+    private static Booking Paid(decimal amount, DateTime paidAt, BookingStatus status = BookingStatus.Completed) => new()
     {
         TotalAmount = amount,
         Status = status,
@@ -81,6 +81,28 @@ public class MembershipPolicyTests
 
         Assert.Equal(700_000, s.Spent);
         Assert.Equal(VipTier.Standard, s.Tier);
+    }
+
+    [Fact]
+    public void StatusFrom_DonDaTraTienNhungChuaChoi_KhongTinh()
+    {
+        // Đơn đã trả tiền nhưng chưa tới giờ chơi: khách còn tự hủy được để lấy lại tiền nên chưa tính lên hạng
+        var upcoming = Paid(6_000_000, Now.AddDays(-1), BookingStatus.Confirmed);
+        var s = MembershipPolicy.StatusFrom(new[] { upcoming }, Now);
+        Assert.Equal(0, s.Spent);
+        Assert.Equal(VipTier.Standard, s.Tier);
+    }
+
+    [Fact]
+    public void StatusFrom_TraTruocRoiHuy_KhongLenHangDuoc()
+    {
+        // Kịch bản lách: trả 6 triệu cho các đơn ở xa, rồi hủy trước 12 tiếng để được hoàn 100%
+        var cancelled = Paid(6_000_000, Now.AddDays(-2), BookingStatus.Cancelled);
+        cancelled.PaymentStatus = PaymentStatus.Refunded;
+        cancelled.RefundAmount = 6_000_000;
+        Assert.Equal(VipTier.Standard, MembershipPolicy.StatusFrom(new[] { cancelled }, Now).Tier);
+        Assert.True(MembershipPolicy.IsFinal(cancelled));
+        Assert.False(MembershipPolicy.IsFinal(Paid(1, Now, BookingStatus.Confirmed)));
     }
 
     [Fact]

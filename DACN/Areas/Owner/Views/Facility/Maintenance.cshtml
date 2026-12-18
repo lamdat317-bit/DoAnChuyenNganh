@@ -6,7 +6,7 @@
     var past = ViewBag.Past as List<DACN.Models.CourtMaintenance> ?? new();
     var conflicts = ViewBag.Conflicts as List<(DACN.Models.CourtMaintenance Maintenance, DACN.Models.Booking Booking, List<DACN.Models.Court> FreeCourts)> ?? new();
     var selectedCourtId = ViewBag.SelectedCourtId as int?;
-    var now = DateTime.Now;
+    var now = DACN.Services.VnTime.Now;
     var defaultStart = now.AddMinutes(60 - now.Minute);
     var defaultEnd = defaultStart.AddHours(2);
     string Hm(TimeSpan t) => DACN.Services.BookingRules.Hm(t);

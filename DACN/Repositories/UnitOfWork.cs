@@ -19,7 +19,6 @@ namespace DACN.Repositories
         private IRepository<CityProvince>? _cityProvinceRepository;
         private IRepository<FacilityService>? _facilityServiceRepository;
         private IRepository<BookingServiceDetail>? _bookingServiceDetailRepository;
-        private IRepository<CustomerProfile>? _customerProfileRepository;
         private IRepository<MatchPost>? _matchPostRepository;
         private IRepository<MatchJoinRequest>? _matchJoinRequestRepository;
 
@@ -54,8 +53,6 @@ namespace DACN.Repositories
         public IRepository<BookingServiceDetail> BookingServiceDetails =>
             _bookingServiceDetailRepository ??= new Repository<BookingServiceDetail>(_context);
 
-        public IRepository<CustomerProfile> CustomerProfiles =>
-            _customerProfileRepository ??= new Repository<CustomerProfile>(_context);
 
         public IRepository<MatchPost> MatchPosts =>
             _matchPostRepository ??= new Repository<MatchPost>(_context);
@@ -67,9 +64,6 @@ namespace DACN.Repositories
         public IRepository<Review> Reviews =>
             _reviewRepository ??= new Repository<Review>(_context);
 
-        private IRepository<BookingPaymentProof>? _paymentProofRepository;
-        public IRepository<BookingPaymentProof> PaymentProofs =>
-            _paymentProofRepository ??= new Repository<BookingPaymentProof>(_context);
 
         public async Task<int> CompleteAsync()
         {

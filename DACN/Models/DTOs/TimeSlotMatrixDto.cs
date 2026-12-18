@@ -10,7 +10,9 @@ namespace DACN.Models.DTOs
         PendingPayment,
         PastTime,
         /// <summary>Sân đang có lịch bảo trì trong khung giờ này.</summary>
-        Maintenance
+        Maintenance,
+        /// <summary>Chủ sân chưa đặt giá cho khung giờ này nên chưa nhận đặt.</summary>
+        Unpriced
     }
 
     public class TimeSlotMatrixDto

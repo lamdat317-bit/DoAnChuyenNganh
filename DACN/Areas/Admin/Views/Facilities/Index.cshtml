@@ -79,7 +79,7 @@
                                 <div class="col-6"><span class="text-muted">Số sân con:</span> @f.Courts.Count</div>
                                 @if (f.ApprovedAt.HasValue)
                                 {
-                                    <div class="col-6"><span class="text-muted">Duyệt lúc:</span> @f.ApprovedAt.Value.ToLocalTime().ToString("dd/MM/yyyy")</div>
+                                    <div class="col-6"><span class="text-muted">Duyệt lúc:</span> @DACN.Services.VnTime.FromUtc(f.ApprovedAt.Value).ToString("dd/MM/yyyy")</div>
                                 }
                             </div>
                             @if (!string.IsNullOrEmpty(f.Description))
@@ -95,7 +95,7 @@
                             {
                                 var requester = f.DeletionRequestedById != null && requesterNames.TryGetValue(f.DeletionRequestedById, out var rn) ? rn : "Quản lý sân";
                                 <div class="alert alert-danger small py-2 mb-2">
-                                    <i class="bi bi-trash me-1"></i><strong>@requester</strong> yêu cầu xóa lúc @f.DeletionRequestedAt.Value.ToLocalTime().ToString("HH:mm dd/MM/yyyy")
+                                    <i class="bi bi-trash me-1"></i><strong>@requester</strong> yêu cầu xóa lúc @DACN.Services.VnTime.FromUtc(f.DeletionRequestedAt.Value).ToString("HH:mm dd/MM/yyyy")
                                     @if (!string.IsNullOrEmpty(f.DeletionRequestNote))
                                     {
                                         <div>Lý do: @f.DeletionRequestNote</div>

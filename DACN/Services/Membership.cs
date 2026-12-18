@@ -11,6 +11,9 @@ namespace DACN.Services
 {
     /// <summary>
     /// Hạng thành viên: xếp theo số tiền khách thực trả cho các đơn tự đặt online trong 12 tháng gần nhất.
+    /// Chỉ tính đơn đã ở trạng thái cuối (đã chơi xong, hoặc đã hủy thì chỉ tính phần tiền không được hoàn):
+    /// đơn đã trả tiền nhưng chưa chơi vẫn còn hủy được để lấy lại tiền. Nếu tính ngay, khách trả trước thật nhiều,
+    /// lên hạng, đặt các đơn mới được giảm giá rồi hủy các đơn cũ là được giảm giá mà không tốn đồng nào.
     /// Hạng càng cao thì tiền sân càng được giảm (không giảm tiền dịch vụ thêm), tự áp dụng khi đặt sân.
     /// Tính theo 12 tháng trượt (không reset ngày 1/1): ngừng chơi lâu thì hạng tự hạ.
     /// </summary>
@@ -37,7 +40,7 @@ namespace DACN.Services
 
         public static int DiscountPercent(VipTier tier) => tier switch
         {
-            VipTier.Gold or VipTier.Platinum => GoldDiscountPercent,
+            VipTier.Gold => GoldDiscountPercent,
             VipTier.Silver => SilverDiscountPercent,
             _ => 0
         };
@@ -49,7 +52,7 @@ namespace DACN.Services
         /// <summary>Mức chi tiêu 12 tháng cần có để đạt hạng.</summary>
         public static long Threshold(VipTier tier) => tier switch
         {
-            VipTier.Gold or VipTier.Platinum => GoldThreshold,
+            VipTier.Gold => GoldThreshold,
             VipTier.Silver => SilverThreshold,
             _ => 0
         };
@@ -63,7 +66,6 @@ namespace DACN.Services
 
         public static string Label(VipTier tier) => tier switch
         {
-            VipTier.Platinum => "Bạch kim",
             VipTier.Gold => "Vàng",
             VipTier.Silver => "Bạc",
             _ => "Thường"
@@ -72,7 +74,6 @@ namespace DACN.Services
         /// <summary>Lớp CSS của huy hiệu hạng (.vip-badge.xxx).</summary>
         public static string CssClass(VipTier tier) => tier switch
         {
-            VipTier.Platinum => "platinum",
             VipTier.Gold => "gold",
             VipTier.Silver => "silver",
             _ => "standard"
@@ -84,9 +85,15 @@ namespace DACN.Services
         /// Số tiền khách thực trả cho 1 đơn, đã trừ phần được hoàn (cùng cách tính doanh thu của chủ sân).
         /// Đơn đặt tại quầy không tính vì đứng tên người nhập đơn, không phải khách.
         /// </summary>
-        public static decimal SpentOn(Booking b) => b.IsCounterBooking ? 0 : BookingRules.RevenueOf(b);
+        public static decimal SpentOn(Booking b) => b.IsCounterBooking || !IsFinal(b) ? 0 : BookingRules.RevenueOf(b);
 
-        /// <summary>Hạng của khách từ danh sách đơn của họ: chỉ cộng đơn thanh toán trong 12 tháng gần nhất.</summary>
+        /// <summary>
+        /// Đơn đã ở trạng thái cuối, không còn đổi được số tiền: Hoàn thành (đã chơi, hoặc khách không đến nhưng đã trả tiền)
+        /// hoặc Đã hủy. Đơn Chờ thanh toán / Đã xác nhận chưa được tính vì khách còn tự hủy để lấy lại tiền.
+        /// </summary>
+        public static bool IsFinal(Booking b) => b.Status is BookingStatus.Completed or BookingStatus.Cancelled;
+
+        /// <summary>Hạng của khách từ danh sách đơn của họ: chỉ cộng đơn đã ở trạng thái cuối, thanh toán trong 12 tháng gần nhất.</summary>
         public static MemberStatus StatusFrom(IEnumerable<Booking> bookings, DateTime nowUtc)
         {
             var since = WindowStartUtc(nowUtc);
@@ -123,7 +130,8 @@ namespace DACN.Services
             var since = MembershipPolicy.WindowStartUtc(nowUtc);
             var bookings = await db.Bookings.AsNoTracking()
                 .Where(b => b.CustomerId == userId && !b.IsCounterBooking
-                    && b.PaymentStatus != PaymentStatus.Unpaid && b.PaymentStatus != PaymentStatus.AwaitingVerification
+                    && b.PaymentStatus != PaymentStatus.Unpaid
+                    && (b.Status == BookingStatus.Completed || b.Status == BookingStatus.Cancelled) // xem MembershipPolicy.IsFinal
                     && (b.PaidAt ?? b.CreatedAt) >= since)
                 .Select(b => new Booking
                 {

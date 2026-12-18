@@ -16,7 +16,7 @@ namespace DACN.Services
         /// </summary>
         public static IQueryable<MatchPost> NotStarted(this IQueryable<MatchPost> query)
         {
-            var now = DateTime.Now;
+            var now = VnTime.Now;
             var today = DateOnly.FromDateTime(now);
             var nowTime = now.TimeOfDay;
             return query.Where(p => p.MatchDate > today || (p.MatchDate == today && p.StartTime > nowTime));

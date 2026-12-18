@@ -10,9 +10,9 @@
     var reviews = Model.Reviews.OrderByDescending(r => r.CreatedAt).ToList();
     var avg = reviews.Any() ? reviews.Average(r => r.Rating) : 0;
     var allSlots = Model.Courts.SelectMany(c => c.TimeSlots).ToList();
-    var minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : DACN.Services.BookingRules.DefaultPricePerHour;
+    var minPrice = allSlots.Any() ? allSlots.Min(s => s.Price) : 0m; // 0 = chưa có bảng giá
     var activeCourts = Model.Courts.Where(c => c.IsActive).ToList();
-    var now = DateTime.Now.TimeOfDay;
+    var now = DACN.Services.VnTime.Now.TimeOfDay;
     var isOpen = DACN.Services.BookingRules.OpenSegments(Model).Any(s => now >= s.Start && now < s.End);
     var maintenanceNow = ViewBag.MaintenanceNow as Dictionary<int, DACN.Models.CourtMaintenance> ?? new();
 }
@@ -105,13 +105,13 @@ else
                 </div>
             </div>
             <div class="text-lg-end" data-venue-id="@Model.Id" data-venue-name="@Model.Name" data-venue-img="@coverImg"
-                 data-venue-addr="@Model.Address" data-venue-price="@minPrice.ToString("N0")" data-venue-sport="@(Model.SportType?.Name ?? "Thể thao")" data-track-recent>
+                 data-venue-addr="@Model.Address" data-venue-price="@(minPrice > 0 ? minPrice.ToString("N0") : "")" data-venue-sport="@(Model.SportType?.Name ?? "Thể thao")" data-track-recent>
                 <div class="d-flex gap-2 justify-content-lg-end mb-2">
                     <button type="button" class="btn btn-light btn-sm fav-btn-inline" data-fav-id="@Model.Id"><i class="bi bi-heart"></i> <span>Lưu</span></button>
                     <button type="button" class="btn btn-light btn-sm" data-share data-share-title="@Model.Name"><i class="bi bi-share"></i> Chia sẻ</button>
                 </div>
                 <div class="small text-muted">Giá chỉ từ</div>
-                <div class="price fs-3 mb-2">@minPrice.ToString("N0")đ<small>/giờ</small></div>
+                <div class="price fs-3 mb-2">@(minPrice > 0 ? minPrice.ToString("N0") + "đ" : "Chưa có giá")@if (minPrice > 0) {<small>/giờ</small>}</div>
                 @if (activeCourts.Any())
                 {
                     <a asp-action="Matrix" asp-route-courtId="@activeCourts.First().Id" class="btn btn-primary"><i class="bi bi-calendar-check me-1"></i> Xem lịch &amp; đặt sân</a>
@@ -137,8 +137,8 @@ else
                         @foreach (var court in Model.Courts)
                         {
                             var slots = court.TimeSlots.OrderBy(s => s.StartTime).ToList();
-                            decimal minP = slots.Any() ? slots.Min(s => s.Price) : DACN.Services.BookingRules.DefaultPricePerHour;
-                            decimal maxP = slots.Any() ? slots.Max(s => s.Price) : DACN.Services.BookingRules.DefaultPricePerHour;
+                            decimal minP = slots.Any() ? slots.Min(s => s.Price) : 0m;
+                            decimal maxP = slots.Any() ? slots.Max(s => s.Price) : 0m;
                             <div class="col-md-6">
                                 <div class="border rounded-3 p-3 h-100 d-flex flex-column @(court.IsActive ? "" : "bg-light")">
                                     <div class="d-flex justify-content-between align-items-center mb-2">
@@ -164,7 +164,8 @@ else
                                     </div>
                                     <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top">
                                         <div class="fw-bold text-accent">
-                                            @(minP == maxP ? $"{minP:N0}đ" : $"{minP:N0} – {maxP:N0}đ")<small class="text-muted fw-normal">/giờ</small>
+                                            @if (minP <= 0) { <span class="text-muted fw-normal">Chưa có giá</span> }
+                                            else { @(minP == maxP ? $"{minP:N0}đ" : $"{minP:N0} – {maxP:N0}đ")<small class="text-muted fw-normal">/giờ</small> }
                                         </div>
                                         @if (court.IsActive)
                                         {
@@ -274,7 +275,7 @@ else
                                     <div class="flex-grow-1 min-w-0">
                                         <div class="d-flex flex-wrap justify-content-between gap-2">
                                             <div class="fw-semibold text-ink">@name</div>
-                                            <div class="small text-muted">@r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</div>
+                                            <div class="small text-muted">@DACN.Services.VnTime.FromUtc(r.CreatedAt).ToString("dd/MM/yyyy")</div>
                                         </div>
                                         <div class="small mb-1"><partial name="_Stars" model="(double)r.Rating" /></div>
                                         @if (!string.IsNullOrWhiteSpace(r.Comment))

@@ -116,9 +116,9 @@
                                 {
                                     <span class="badge-soft neutral"><span class="status-dot off"></span> Ngoại tuyến</span>
                                 }
-                                <div class="small text-muted mt-1" title="@(u.LastSeenAt is DateTime seenAt ? DateTime.SpecifyKind(seenAt, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm dd/MM/yyyy") : "")">@DACN.Services.UserPresence.LastSeenText(u.LastSeenAt, nowUtc)</div>
+                                <div class="small text-muted mt-1" title="@(u.LastSeenAt is DateTime seenAt ? DACN.Services.VnTime.FromUtc(seenAt).ToString("HH:mm dd/MM/yyyy") : "")">@DACN.Services.UserPresence.LastSeenText(u.LastSeenAt, nowUtc)</div>
                             </td>
-                            <td class="small text-muted">@u.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</td>
+                            <td class="small text-muted">@DACN.Services.VnTime.FromUtc(u.CreatedAt).ToString("dd/MM/yyyy")</td>
                             <td class="text-end">
                                 @if (isSystem)
                                 {
@@ -174,7 +174,7 @@
                         <div class="col-7"><label class="form-label" for="cmEmail">Email đăng nhập</label><input type="email" id="cmEmail" name="Email" class="form-control" placeholder="quanly2@datsan247.vn" required /></div>
                         <div class="col-5"><label class="form-label" for="cmPhone">Điện thoại</label><input type="tel" id="cmPhone" name="PhoneNumber" class="form-control" required /></div>
                     </div>
-                    <div class="mb-3"><label class="form-label" for="cmPw">Mật khẩu ban đầu</label><input type="password" id="cmPw" name="Password" class="form-control" required minlength="6" placeholder="Tối thiểu 6 ký tự" /></div>
+                    <div class="mb-3"><label class="form-label" for="cmPw">Mật khẩu ban đầu</label><input type="password" id="cmPw" name="Password" class="form-control" required minlength="8" placeholder="Tối thiểu 8 ký tự, có chữ hoa và chữ số" /></div>
                     <input type="hidden" name="Role" value="@((int)UserRole.FacilityManager)" />
                     <div class="mb-1">
                         <label class="form-label">Giao cụm sân</label>

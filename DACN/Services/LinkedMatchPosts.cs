@@ -14,7 +14,7 @@ namespace DACN.Services
 
     /// <summary>
     /// Đơn đặt sân bị hủy thì các kèo tạo từ đơn đó không còn sân để chơi: đóng kèo và báo cho người đã xin / đã được nhận.
-    /// Dùng chung cho mọi đường hủy đơn (khách hủy, chủ sân hủy, từ chối biên lai).
+    /// Dùng chung cho mọi đường hủy đơn (khách hủy, sân hủy, ghi nhận khách không đến, tự hủy khi quá hạn giữ chỗ).
     /// </summary>
     public static class LinkedMatchPosts
     {

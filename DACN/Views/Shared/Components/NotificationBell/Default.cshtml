@@ -7,7 +7,7 @@
         if (d.TotalMinutes < 1) return "vừa xong";
         if (d.TotalMinutes < 60) return $"{(int)d.TotalMinutes} phút trước";
         if (d.TotalHours < 24) return $"{(int)d.TotalHours} giờ trước";
-        return utc.ToLocalTime().ToString("dd/MM HH:mm");
+        return DACN.Services.VnTime.FromUtc(utc).ToString("dd/MM HH:mm");
     }
 }
 <div class="dropdown">
