@@ -160,51 +160,7 @@
     </div>
 </div>
 
-<div class="modal fade" id="createManagerModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <form asp-action="CreateManager" method="post">
-                <div class="modal-header">
-                    <h5 class="modal-title">Cấp tài khoản Quản lý sân</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="mb-3"><label class="form-label" for="cmName">Họ và tên</label><input type="text" id="cmName" name="FullName" class="form-control" required /></div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-7"><label class="form-label" for="cmEmail">Email đăng nhập</label><input type="email" id="cmEmail" name="Email" class="form-control" placeholder="quanly2@datsan247.vn" required /></div>
-                        <div class="col-5"><label class="form-label" for="cmPhone">Điện thoại</label><input type="tel" id="cmPhone" name="PhoneNumber" class="form-control" required /></div>
-                    </div>
-                    <div class="mb-3"><label class="form-label" for="cmPw">Mật khẩu ban đầu</label><input type="password" id="cmPw" name="Password" class="form-control" required minlength="8" placeholder="Tối thiểu 8 ký tự, có chữ hoa và chữ số" /></div>
-                    <input type="hidden" name="Role" value="@((int)UserRole.FacilityManager)" />
-                    <div class="mb-1">
-                        <label class="form-label">Giao cụm sân</label>
-                        @if (allFacilities.Count == 0)
-                        {
-                            <div class="small text-muted">Chưa có cụm sân nào.</div>
-                        }
-                        else
-                        {
-                            <div class="border rounded p-2" style="max-height: 180px; overflow-y: auto;">
-                                @foreach (var f in allFacilities)
-                                {
-                                    <div class="form-check">
-                                        <input class="form-check-input" type="checkbox" name="FacilityIds" value="@f.Id" id="cmF@(f.Id)" />
-                                        <label class="form-check-label small" for="cmF@(f.Id)">@f.Name</label>
-                                    </div>
-                                }
-                            </div>
-                            <div class="form-text">Có thể giao thêm hoặc bỏ giao sau ở trang Quản lý sân.</div>
-                        }
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn btn-primary">Tạo tài khoản</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
+<partial name="_CreateManagerModal" model="allFacilities" />
 
 <div class="modal fade" id="deleteUserModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">

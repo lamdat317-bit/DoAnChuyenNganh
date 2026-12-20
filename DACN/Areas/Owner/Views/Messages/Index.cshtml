@@ -5,12 +5,6 @@
     var isOwner = User.IsInRole(AppRoles.Owner);
     var partnerLabel = isOwner ? "Quản lý sân" : "Chủ sân";
     var sel = Model.Selected;
-    string When(DateTime? utc)
-    {
-        if (utc == null) return "";
-        var l = DACN.Services.VnTime.FromUtc(utc.Value);
-        return l.Date == DACN.Services.VnTime.Today ? l.ToString("HH:mm") : l.ToString("dd/MM");
-    }
     string? lastDay = null;
     var lastMineId = Model.Messages.Where(m => m.SenderId == Model.MeId).Select(m => m.Id).DefaultIfEmpty(0).Max();
 }
@@ -29,35 +23,15 @@
 <div class="container">
     <div class="panel chat-shell @(sel != null ? "has-selected" : "")" id="chatShell">
         <aside class="chat-contacts">
-            <div class="chat-contacts-head">
+            <div class="chat-contacts-head d-flex gap-2">
                 <input type="search" class="form-control form-control-sm" id="contactFilter" placeholder="Tìm @partnerLabel.ToLower()..." aria-label="Tìm người nhắn" />
+                @if (isOwner)
+                {
+                    <button type="button" class="btn btn-primary btn-sm btn-icon flex-shrink-0" data-bs-toggle="modal" data-bs-target="#createManagerModal" title="Thêm Quản lý sân mới" aria-label="Thêm Quản lý sân mới"><i class="bi bi-person-plus"></i></button>
+                }
             </div>
             <div class="chat-contact-list" id="contactList">
-                @if (!Model.Contacts.Any())
-                {
-                    <div class="text-center text-muted small p-4">
-                        <i class="bi bi-person-x fs-4 d-block mb-1"></i>
-                        @(isOwner ? "Chưa có tài khoản Quản lý sân nào. Tạo ở Hệ thống › Người dùng." : "Chưa có tài khoản Chủ sân nào.")
-                    </div>
-                }
-                @foreach (var c in Model.Contacts)
-                {
-                    var active = sel?.Id == c.Id;
-                    <a class="chat-contact @(active ? "active" : "") @(c.Unread > 0 ? "has-unread" : "")" asp-action="Index" asp-route-with="@c.Id"
-                       data-id="@c.Id" data-search="@((c.FullName + " " + c.Email + " " + string.Join(" ", c.Facilities)).ToLower())">
-                        <span class="avatar">@c.Initials</span>
-                        <span class="flex-grow-1 min-w-0">
-                            <span class="d-flex justify-content-between gap-2">
-                                <span class="name text-truncate">@c.FullName @if (c.IsLocked) { <i class="bi bi-lock-fill text-muted small" title="Tài khoản đang bị khóa"></i> }</span>
-                                <span class="time" data-role="time">@When(c.LastAt)</span>
-                            </span>
-                            <span class="d-flex justify-content-between gap-2 align-items-center">
-                                <span class="preview text-truncate" data-role="preview">@(c.LastMessage == null ? (c.Facilities.Any() ? string.Join(", ", c.Facilities) : "Chưa có tin nhắn") : (c.LastFromMe ? "Bạn: " : "") + c.LastMessage)</span>
-                                <span class="chat-unread @(c.Unread == 0 ? "d-none" : "")" data-role="unread">@c.Unread</span>
-                            </span>
-                        </span>
-                    </a>
-                }
+                <partial name="_Contacts" model="Model" />
             </div>
         </aside>
 
@@ -128,17 +102,23 @@
     </div>
 </div>
 
+@if (isOwner)
+{
+    <partial name="_CreateManagerModal" model="Model.Facilities" view-data='new ViewDataDictionary(ViewData) { ["OpenChat"] = true }' />
+}
+
 @section Scripts {
     <script>
         (function () {
             // Lọc danh bạ
             const filter = document.getElementById('contactFilter');
-            filter?.addEventListener('input', function () {
-                const q = this.value.trim().toLowerCase();
+            function applyFilter() {
+                const q = filter.value.trim().toLowerCase();
                 document.querySelectorAll('#contactList .chat-contact').forEach(function (a) {
-                    a.classList.toggle('d-none', q && !a.dataset.search.includes(q));
+                    a.classList.toggle('d-none', q !== '' && !a.dataset.search.includes(q));
                 });
-            });
+            }
+            filter.addEventListener('input', applyFilter);
 
             const withId = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(sel?.Id));
             const body = document.getElementById('chatBody');
@@ -219,6 +199,17 @@
             // Lấy tin mới + cập nhật danh bạ định kỳ
             const list = document.getElementById('contactList');
             let polling = false;
+
+            // Có người mới (vd Chủ sân vừa tạo tài khoản Quản lý sân) hoặc có tài khoản bị xóa / đổi vai trò: nạp lại danh bạ
+            async function syncContacts(contacts) {
+                const shown = Array.from(list.querySelectorAll('.chat-contact'), function (a) { return a.dataset.id; });
+                if (shown.length === contacts.length && contacts.every(function (c) { return shown.includes(c.id); })) return;
+                const res = await fetch('@Url.Action("Contacts")' + (withId ? '?with=' + encodeURIComponent(withId) : ''));
+                if (!res.ok) return;
+                list.innerHTML = await res.text();
+                applyFilter();
+            }
+
             async function poll() {
                 if (polling) return;
                 polling = true;
@@ -232,6 +223,7 @@
                     if (data.messages.length && nearBottom) scrollBottom();
                     if (seen) seen.classList.toggle('d-none', !(lastMineId > 0 && data.lastSeenId >= lastMineId));
 
+                    await syncContacts(data.contacts);
                     data.contacts.forEach(function (c) {
                         const a = list.querySelector('.chat-contact[data-id="' + CSS.escape(c.id) + '"]');
                         if (!a) return;

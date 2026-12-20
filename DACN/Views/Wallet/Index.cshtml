@@ -90,27 +90,61 @@
                     <tbody>
                         @foreach (var t in topUps)
                         {
-                            // Bỏ dở trên trang VNPay quá thời hạn thanh toán: hiện "Hết hạn" (VNPay không còn nhận thanh toán cho mã này)
-                            bool expired = t.Status == DACN.Models.Enums.VnPayTopUpStatus.Pending && t.CreatedAt.AddMinutes(vnPayExpireMinutes + 5) < DateTime.UtcNow;
+                            // Còn hạn: khách thanh toán tiếp được. Quá hạn mà chưa có kết quả: job nền đang hỏi lại VNPay
+                            var payBefore = t.CreatedAt.AddMinutes(vnPayExpireMinutes);
+                            bool payable = t.Status == DACN.Models.Enums.VnPayTopUpStatus.Pending && DateTime.UtcNow < payBefore;
                             var (text, tone, icon) = t.Status switch
                             {
                                 DACN.Models.Enums.VnPayTopUpStatus.Succeeded => ("Thành công", "success", "bi-check-circle"),
                                 DACN.Models.Enums.VnPayTopUpStatus.Failed => ("Không thành công", "danger", "bi-x-circle"),
-                                _ when expired => ("Hết hạn", "neutral", "bi-hourglass-bottom"),
-                                _ => ("Đang chờ thanh toán", "warning", "bi-hourglass-split")
+                                DACN.Models.Enums.VnPayTopUpStatus.Expired => ("Hết hạn", "neutral", "bi-hourglass-bottom"),
+                                _ when payable => ("Đang chờ thanh toán", "warning", "bi-hourglass-split"),
+                                _ => ("Đang chờ VNPay xác nhận", "info", "bi-arrow-repeat")
+                            };
+                            var note = t.Status switch
+                            {
+                                DACN.Models.Enums.VnPayTopUpStatus.Failed => DACN.Services.VnPay.VnPayService.DescribeFailure(t),
+                                DACN.Models.Enums.VnPayTopUpStatus.Expired => t.NeedsCheck ? "VNPay chưa xác nhận. Nếu bạn đã bị trừ tiền, hãy bấm kiểm tra lại." : "Bạn chưa hoàn tất thanh toán.",
+                                _ when payable => $"Thanh toán trước {DACN.Services.VnTime.FromUtc(payBefore):HH:mm}.",
+                                _ => null
                             };
                             <tr>
                                 <td class="small text-nowrap">@DACN.Services.VnTime.FromUtc(t.CreatedAt).ToString("dd/MM/yyyy HH:mm:ss")</td>
                                 <td class="small font-monospace">@t.TxnRef</td>
                                 <td>
                                     <span class="badge-soft @tone"><i class="bi @icon"></i> @text</span>
-                                    @if (t.Status == DACN.Models.Enums.VnPayTopUpStatus.Failed)
+                                    @if (note != null)
                                     {
-                                        <div class="small text-muted">@DACN.Services.VnPay.VnPayService.DescribeResponse(t.ResponseCode)</div>
+                                        <div class="small text-muted mt-1">@note</div>
+                                    }
+                                    @if (t.NeedsCheck)
+                                    {
+                                        <div class="d-flex flex-wrap gap-2 mt-2">
+                                            @if (payable)
+                                            {
+                                                <form asp-action="VnPayResume" method="post" class="m-0">
+                                                    <input type="hidden" name="id" value="@t.Id" />
+                                                    <button type="submit" class="btn btn-primary btn-sm">Thanh toán tiếp</button>
+                                                </form>
+                                            }
+                                            <form asp-action="VnPayCheck" method="post" class="m-0">
+                                                <input type="hidden" name="id" value="@t.Id" />
+                                                <button type="submit" class="btn btn-light btn-sm" title="Hỏi lại VNPay kết quả của lần nạp này">Kiểm tra kết quả</button>
+                                            </form>
+                                        </div>
                                     }
                                 </td>
-                                @* Giao dịch bị hủy / lỗi VNPay gửi mã GD = 0 *@
-                                <td class="small">@(t.VnpTransactionNo is null or "0" ? "—" : t.VnpTransactionNo)@(t.BankCode != null ? $" · {t.BankCode}" : "")</td>
+                                @* VNPay chỉ cấp mã khi khách đã thanh toán; giao dịch bị hủy / lỗi thì gửi mã = 0 và ngân hàng giả "VNPAY" *@
+                                <td class="small">
+                                    @if (t.VnpTransactionNo is null or "0")
+                                    {
+                                        <span class="text-muted">@(t.NeedsCheck ? "Chưa có" : "Không có")</span>
+                                    }
+                                    else
+                                    {
+                                        @(t.VnpTransactionNo + (t.BankCode != null ? $" · {t.BankCode}" : ""))
+                                    }
+                                </td>
                                 <td class="text-end fw-bold text-nowrap">@Money.Vnd(t.Amount)</td>
                             </tr>
                         }
@@ -142,5 +176,22 @@
             setTimeout(function () { b.innerHTML = '<i class="bi bi-copy"></i>'; }, 1200);
         });
     });
+    @{ var pendingIds = topUps.Where(t => t.Status == DACN.Models.Enums.VnPayTopUpStatus.Pending).Select(t => t.Id).ToList(); }
+    @if (pendingIds.Count > 0)
+    {
+        <text>
+    // Có lần nạp đang chờ: tự tải lại trang khi VNPay đã có kết quả (bỏ qua nếu đang nhập số tiền)
+    (function () {
+        var waiting = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(pendingIds));
+        setInterval(function () {
+            if (document.hidden || document.getElementById('amount').value) return;
+            fetch('@Url.Action("VnPayPending")', { headers: { 'Accept': 'application/json' }, cache: 'no-store' })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (ids) { if (ids && waiting.some(function (id) { return !ids.includes(id); })) location.reload(); })
+                .catch(function () { });
+        }, 10000);
+    })();
+        </text>
+    }
 </script>
 }

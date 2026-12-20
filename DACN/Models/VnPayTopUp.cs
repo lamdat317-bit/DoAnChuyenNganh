@@ -7,7 +7,8 @@ namespace DACN.Models
 {
     /// <summary>
     /// Một lần nạp tiền vào ví qua cổng VNPay. Tạo ở trạng thái Pending khi chuyển khách sang VNPay;
-    /// khi VNPay báo kết quả (trang trả về hoặc IPN) thì chuyển Succeeded (kèm giao dịch nạp tiền trong ví) hoặc Failed.
+    /// khi có kết quả từ VNPay (trang trả về, IPN, hoặc app tự hỏi lại) thì chuyển Succeeded (kèm giao dịch nạp tiền trong ví),
+    /// Failed, hoặc Expired nếu khách bỏ dở quá thời hạn.
     /// TxnRef duy nhất nên mỗi lần nạp chỉ được cộng tiền đúng 1 lần dù VNPay gọi về nhiều lần.
     /// </summary>
     [Table("VnPayTopUps")]
@@ -42,7 +43,7 @@ namespace DACN.Models
         [StringLength(10)]
         public string? ResponseCode { get; set; }
 
-        /// <summary>vnp_TransactionStatus VNPay trả về ("00" = thành công).</summary>
+        /// <summary>vnp_TransactionStatus VNPay trả về ("00" = thành công, "01" = chưa hoàn tất).</summary>
         [StringLength(10)]
         public string? TransactionStatus { get; set; }
 
@@ -62,7 +63,12 @@ namespace DACN.Models
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
-        /// <summary>Lúc nhận kết quả từ VNPay.</summary>
+        /// <summary>Lúc nhận kết quả từ VNPay (hoặc lúc chuyển sang Hết hạn).</summary>
         public DateTime? CompletedAt { get; set; }
+
+        /// <summary>Còn phải hỏi lại VNPay: đang chờ, hoặc đã hết hạn nhưng VNPay chưa xác nhận là khách chưa trả tiền.</summary>
+        [NotMapped]
+        public bool NeedsCheck => Status == VnPayTopUpStatus.Pending
+            || (Status == VnPayTopUpStatus.Expired && TransactionStatus == null);
     }
 }

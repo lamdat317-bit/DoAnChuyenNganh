@@ -50,7 +50,7 @@
 - Mọi việc của Quản lý sân trên tất cả cụm sân, cộng thêm: tạo / sửa / xóa cụm sân ngay không cần duyệt, thống kê doanh thu, xuất CSV, hoàn tiền, xem và khôi phục đánh giá đã bị gỡ
 - Không đặt online ở sân của mình (tiền sẽ chuyển vào chính ví mình): dùng *Đặt tại quầy* trong Bảng lịch
 - Giao / bỏ giao Quản lý sân cho từng cụm sân (trang *Quản lý sân*)
-- Nhắn tin nội bộ với từng Quản lý sân (trang *Tin nhắn*, hoặc bấm biểu tượng 💬 cạnh tên quản lý trên thẻ cụm sân)
+- Nhắn tin nội bộ với từng Quản lý sân (trang *Tin nhắn*, hoặc bấm biểu tượng 💬 cạnh tên quản lý trên thẻ cụm sân); tạo tài khoản Quản lý sân mới ngay tại khung chat, người mới tự hiện trong danh sách
 - Trang *Hệ thống*: tổng quan, quản lý người dùng (cấp tài khoản Quản lý sân, đổi vai trò, khóa tài khoản; hệ thống chỉ có một Chủ sân nên không cấp thêm vai trò này), *Duyệt cụm sân* (duyệt cụm sân mới, duyệt yêu cầu xóa, bật / tắt hiển thị), sao kê ví ảo
 - Tiền khách thanh toán vào ví của Chủ sân sở hữu cụm sân. Hủy đơn mà ví này không đủ tiền hoàn thì khoản hoàn nằm chờ ở trang *Hoàn tiền* cho tới khi Chủ sân nạp thêm
 
@@ -118,8 +118,10 @@ Database cũ được tự chuyển sang email mới khi chạy, giữ nguyên m
 
   Cách hoạt động: app tạo link thanh toán có chữ ký HMAC-SHA512 → khách thanh toán trên trang VNPay → VNPay chuyển khách về `/Wallet/VnPayReturn` và gọi IPN `/api/vnpay/ipn` → app kiểm tra chữ ký, mã website, số tiền rồi mới cộng tiền vào ví. Mỗi lần nạp lưu ở bảng `VnPayTopUps` với mã tham chiếu duy nhất, nên dù VNPay gọi về nhiều lần (hoặc trang trả về và IPN tới cùng lúc) thì tiền cũng chỉ được cộng 1 lần. Nạp từ trang thanh toán đơn (thiếu số dư) thì nạp xong tự quay lại trang thanh toán.
   - IPN: khai báo URL `https://<ten-mien>/api/vnpay/ipn` trong trang quản trị merchant sandbox. Chạy trên `localhost` thì VNPay không gọi IPN tới được; tiền vẫn được cộng ở trang trả về.
+  - Khách đóng tab trước khi quay về app: job nền `VnPayReconcileWorker` tự hỏi lại VNPay bằng API truy vấn giao dịch (`querydr`). VNPay báo đã trả tiền thì cộng vào ví và báo ở chuông; quá hạn 15 phút (chờ thêm 5 phút) mà chưa có kết quả thì chuyển **Hết hạn**. Hết hạn mà VNPay chưa xác nhận được thì app hỏi lại thêm 7 ngày, VNPay báo đã trả tiền thì vẫn cộng.
+  - Trên trang *Internet Banking*, lần nạp đang chờ có nút **Thanh toán tiếp** (mở lại đúng giao dịch cũ khi còn hạn) và **Kiểm tra kết quả**.
   - Đã cấu hình VNPay thì chỉ nạp được qua VNPay (không còn nạp giả lập). Muốn quay về nạp giả lập, xóa `VnPay:TmnCode` / `VnPay:HashSecret` khỏi user-secrets.
-  - Trên máy chủ dùng biến môi trường `VnPay__TmnCode`, `VnPay__HashSecret`. Khi ký hợp đồng chạy thật với VNPay thì đổi `VnPay:PaymentUrl` (trong `appsettings.json`) sang địa chỉ cổng thật.
+  - Trên máy chủ dùng biến môi trường `VnPay__TmnCode`, `VnPay__HashSecret`. Khi ký hợp đồng chạy thật với VNPay thì đổi `VnPay:PaymentUrl` và `VnPay:QueryUrl` (trong `appsettings.json`) sang địa chỉ cổng thật.
 - **Chạy thật (Production):** không tạo tài khoản mẫu. Cần khai báo tài khoản Chủ sân đầu tiên bằng `Seed:OwnerEmail` và `Seed:OwnerPassword` (trong `appsettings.Production.json` hoặc biến môi trường `Seed__OwnerEmail`, `Seed__OwnerPassword`; tên cũ `Seed:AdminEmail` / `Seed:AdminPassword` vẫn dùng được).
 - **Múi giờ:** giờ chơi (ngày đặt, giờ bắt đầu / kết thúc, lịch bảo trì, giờ kèo) là giờ Việt Nam; mốc hệ thống (lúc tạo đơn, lúc thanh toán…) lưu theo UTC. Mọi chỗ cần "bây giờ" đều qua `DACN/Services/VnTime.cs` (múi giờ `SE Asia Standard Time` / `Asia/Ho_Chi_Minh`), nên máy chủ đặt múi giờ nào (kể cả UTC khi lên cloud) cũng chạy đúng.
 

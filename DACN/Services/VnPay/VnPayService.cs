@@ -1,6 +1,8 @@
 using System.Data;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using DACN.Data;
 using DACN.Models;
 using DACN.Models.Enums;
@@ -17,6 +19,12 @@ namespace DACN.Services.VnPay
         AlreadyProcessed,
         /// <summary>VNPay báo thất bại hoặc khách hủy: đã ghi nhận, không cộng tiền.</summary>
         PaymentFailed,
+        /// <summary>Đã hỏi VNPay: khách chưa thanh toán, link còn hạn.</summary>
+        StillPending,
+        /// <summary>Khách bỏ dở quá thời hạn thanh toán: không cộng tiền.</summary>
+        Expired,
+        /// <summary>Chưa hỏi được VNPay (mất mạng, VNPay báo lỗi): giữ nguyên trạng thái, hỏi lại sau.</summary>
+        Unverified,
         InvalidSignature,
         NotFound,
         InvalidAmount,
@@ -74,6 +82,21 @@ namespace DACN.Services.VnPay
         /// </summary>
         Task<VnPayCallbackResult> ProcessCallbackAsync(IEnumerable<KeyValuePair<string, string?>> query);
 
+        /// <summary>
+        /// Hỏi lại VNPay (API querydr) kết quả của một lần nạp chưa có kết quả rồi cập nhật: đã trả tiền thì cộng vào ví (đúng 1 lần),
+        /// quá hạn mà chưa có kết quả thì chuyển Hết hạn. <paramref name="userId"/> khác null thì chỉ xử lý lần nạp của người đó.
+        /// </summary>
+        Task<VnPayCallbackResult> ReconcileAsync(long topUpId, string? userId = null, CancellationToken cancellationToken = default);
+
+        /// <summary>Link để khách thanh toán tiếp một lần nạp đang chờ (cùng mã tham chiếu). null: đã có kết quả hoặc đã hết hạn.</summary>
+        Task<string?> GetResumeUrlAsync(string userId, long topUpId, string clientIp, string callbackUrl);
+
+        /// <summary>Các lần nạp còn phải hỏi lại VNPay (<see cref="VnPayTopUp.NeedsCheck"/>) của mọi tài khoản, cũ nhất trước.</summary>
+        Task<List<long>> GetIdsToCheckAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>Các lần nạp đang chờ thanh toán của một người.</summary>
+        Task<List<long>> GetPendingIdsAsync(string userId, CancellationToken cancellationToken = default);
+
         Task<List<VnPayTopUp>> GetRecentTopUpsAsync(string userId, int take);
     }
 
@@ -81,19 +104,33 @@ namespace DACN.Services.VnPay
     /// Nạp tiền vào ví ảo qua cổng thanh toán VNPay (mặc định môi trường sandbox: thẻ test, tiền giả).
     /// Luồng: tạo VnPayTopUp Pending → chuyển khách sang VNPay → VNPay chuyển khách về /Wallet/VnPayReturn
     /// và gọi IPN /api/vnpay/ipn → kiểm tra chữ ký → cộng tiền bằng <see cref="IBankService"/> (giao dịch Deposit).
+    /// Khách đóng tab trước khi quay về thì <see cref="VnPayReconcileWorker"/> hỏi lại VNPay để giao dịch không bị treo.
     /// </summary>
     public class VnPayService : IVnPayService
     {
+        public const string HttpClientName = "vnpay";
+
+        /// <summary>Chờ thêm sau hạn thanh toán: khách có thể đang nhập OTP ở phút cuối.</summary>
+        public const int ExpireGraceMinutes = 5;
+
+        /// <summary>Hết hạn mà VNPay chưa xác nhận được thì hỏi lại thêm bấy nhiêu ngày.</summary>
+        private const int RecheckDays = 7;
+
+        /// <summary>vnp_TransactionStatus: giao dịch chưa hoàn tất.</summary>
+        private const string NotCompleted = "01";
+
         private readonly ApplicationDbContext _db;
         private readonly IBankService _bank;
+        private readonly IHttpClientFactory _http;
         private readonly VnPayOptions _options;
         private readonly TimeProvider _time;
         private readonly ILogger<VnPayService> _logger;
 
-        public VnPayService(ApplicationDbContext db, IBankService bank, IOptions<VnPayOptions> options, TimeProvider time, ILogger<VnPayService> logger)
+        public VnPayService(ApplicationDbContext db, IBankService bank, IHttpClientFactory http, IOptions<VnPayOptions> options, TimeProvider time, ILogger<VnPayService> logger)
         {
             _db = db;
             _bank = bank;
+            _http = http;
             _options = options.Value;
             _time = time;
             _logger = logger;
@@ -107,8 +144,16 @@ namespace DACN.Services.VnPay
 
         public int ExpireMinutes => _options.ExpireMinutes;
 
-        /// <summary>VNPay yêu cầu ngày giờ theo GMT+7 (Việt Nam không có giờ mùa hè nên cộng thẳng 7 tiếng).</summary>
-        private DateTime VietnamNow => _time.GetUtcNow().UtcDateTime.AddHours(7);
+        private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
+
+        /// <summary>Ngày giờ gửi cho VNPay: GMT+7, dạng yyyyMMddHHmmss.</summary>
+        private static string VnpDate(DateTime utc) => VnTime.FromUtc(utc).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+
+        /// <summary>Hạn thanh toán của một lần nạp (UTC).</summary>
+        private DateTime ExpiresAt(VnPayTopUp topUp) => topUp.CreatedAt.AddMinutes(_options.ExpireMinutes);
+
+        /// <summary>vnp_CreateDate đã gửi khi tạo link: chính là 12 số đầu của mã tham chiếu (yyMMddHHmmss).</summary>
+        public static string CreateDateOf(string txnRef) => "20" + txnRef[..12];
 
         public async Task<string> CreateTopUpUrlAsync(string userId, long amount, string clientIp, string callbackUrl, string? appReturnUrl)
         {
@@ -116,8 +161,7 @@ namespace DACN.Services.VnPay
             if (amount < PaymentPolicy.MinDeposit || amount > PaymentPolicy.MaxDeposit)
                 throw new BankException($"Số tiền nạp phải từ {PaymentPolicy.MinDeposit:N0} ₫ đến {PaymentPolicy.MaxDeposit:N0} ₫.");
 
-            var account = await _bank.EnsureAccountAsync(userId);
-            var now = VietnamNow;
+            var now = UtcNow;
 
             VnPayTopUp topUp = null!;
             for (int attempt = 0; ; attempt++)
@@ -125,12 +169,12 @@ namespace DACN.Services.VnPay
                 topUp = new VnPayTopUp
                 {
                     // 12 số ngày giờ + 6 số ngẫu nhiên: không trùng trong ngày như VNPay yêu cầu
-                    TxnRef = now.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture) + RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6"),
+                    TxnRef = VnpDate(now)[2..] + RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6"),
                     UserId = userId,
                     Amount = amount,
                     Status = VnPayTopUpStatus.Pending,
                     ReturnUrl = appReturnUrl?.Length > 500 ? null : appReturnUrl,
-                    CreatedAt = _time.GetUtcNow().UtcDateTime
+                    CreatedAt = now
                 };
                 _db.VnPayTopUps.Add(topUp);
                 try
@@ -144,25 +188,39 @@ namespace DACN.Services.VnPay
                 }
             }
 
+            _logger.LogInformation("VNPay: tạo yêu cầu nạp {Amount} ₫, mã tham chiếu {TxnRef}", amount, topUp.TxnRef);
+            return await BuildPaymentUrlAsync(topUp, clientIp, callbackUrl);
+        }
+
+        public async Task<string?> GetResumeUrlAsync(string userId, long topUpId, string clientIp, string callbackUrl)
+        {
+            if (!IsConfigured) return null;
+            var topUp = await _db.VnPayTopUps.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.Id == topUpId && t.UserId == userId && t.Status == VnPayTopUpStatus.Pending);
+            if (topUp == null || UtcNow >= ExpiresAt(topUp)) return null;
+            return await BuildPaymentUrlAsync(topUp, clientIp, callbackUrl);
+        }
+
+        private async Task<string> BuildPaymentUrlAsync(VnPayTopUp topUp, string clientIp, string callbackUrl)
+        {
+            var account = await _bank.EnsureAccountAsync(topUp.UserId);
             var parameters = new Dictionary<string, string?>
             {
                 ["vnp_Version"] = "2.1.0",
                 ["vnp_Command"] = "pay",
                 ["vnp_TmnCode"] = _options.TmnCode,
-                ["vnp_Amount"] = (amount * 100).ToString(CultureInfo.InvariantCulture), // VNPay tính theo đơn vị 1/100 đồng
+                ["vnp_Amount"] = (topUp.Amount * 100).ToString(CultureInfo.InvariantCulture), // VNPay tính theo đơn vị 1/100 đồng
                 ["vnp_CurrCode"] = "VND",
                 ["vnp_TxnRef"] = topUp.TxnRef,
                 // Tiếng Việt không dấu, không ký tự đặc biệt (theo tài liệu VNPay)
-                ["vnp_OrderInfo"] = $"Nap tien vao vi DatSan247 tai khoan {account.AccountNo} so tien {amount}",
+                ["vnp_OrderInfo"] = $"Nap tien vao vi DatSan247 tai khoan {account.AccountNo} so tien {topUp.Amount}",
                 ["vnp_OrderType"] = "other",
                 ["vnp_Locale"] = "vn",
                 ["vnp_ReturnUrl"] = callbackUrl,
                 ["vnp_IpAddr"] = clientIp,
-                ["vnp_CreateDate"] = now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture),
-                ["vnp_ExpireDate"] = now.AddMinutes(_options.ExpireMinutes).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)
+                ["vnp_CreateDate"] = CreateDateOf(topUp.TxnRef),
+                ["vnp_ExpireDate"] = VnpDate(ExpiresAt(topUp))
             };
-
-            _logger.LogInformation("VNPay: tạo yêu cầu nạp {Amount} ₫, mã tham chiếu {TxnRef}", amount, topUp.TxnRef);
             return VnPaySigner.CreatePaymentUrl(_options.PaymentUrl, parameters, _options.HashSecret);
         }
 
@@ -183,8 +241,19 @@ namespace DACN.Services.VnPay
             if (string.IsNullOrEmpty(txnRef)) return new(VnPayCallbackStatus.NotFound, "Không tìm thấy giao dịch nạp tiền.");
             var responseCode = Get("vnp_ResponseCode");
             var transactionStatus = Get("vnp_TransactionStatus");
+            bool success = responseCode == "00" && (transactionStatus == null || transactionStatus == "00");
+            return await SettleAsync(txnRef, success, data, responseCode);
+        }
 
-            // Trang trả về và IPN có thể tới cùng lúc: khóa dòng để chỉ 1 bên cộng tiền
+        /// <summary>
+        /// Ghi kết quả VNPay đã xác nhận (trang trả về, IPN hoặc hỏi lại) vào lần nạp, thành công thì cộng tiền vào ví.
+        /// Dữ liệu <paramref name="data"/> phải được kiểm tra chữ ký trước khi gọi hàm này.
+        /// </summary>
+        private async Task<VnPayCallbackResult> SettleAsync(string txnRef, bool success, IReadOnlyDictionary<string, string?> data, string? responseCode)
+        {
+            string? Get(string key) => data.TryGetValue(key, out var v) && !string.IsNullOrEmpty(v) ? v : null;
+
+            // Trang trả về, IPN và job hỏi lại có thể tới cùng lúc: khóa dòng để chỉ 1 bên cộng tiền
             await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             try
             {
@@ -200,27 +269,24 @@ namespace DACN.Services.VnPay
                     return new(VnPayCallbackStatus.InvalidAmount, "Số tiền VNPay trả về không khớp với yêu cầu nạp. Tiền chưa được cộng vào ví.", topUp);
                 }
 
-                if (topUp.Status != VnPayTopUpStatus.Pending)
-                {
-                    return new(VnPayCallbackStatus.AlreadyProcessed, topUp.Status == VnPayTopUpStatus.Succeeded
-                        ? $"Giao dịch nạp {Money.Vnd(topUp.Amount)} qua VNPay đã được cộng vào ví trước đó."
-                        : $"Giao dịch nạp tiền qua VNPay không thành công: {DescribeResponse(topUp.ResponseCode)}", topUp);
-                }
+                // Đã cộng tiền thì không cộng nữa. Đã ghi thất bại / hết hạn mà VNPay báo lại là ĐÃ TRẢ TIỀN thì vẫn cộng:
+                // khách đã mất tiền, bỏ qua là mất luôn khoản này.
+                if (topUp.Status == VnPayTopUpStatus.Succeeded || (topUp.Status == VnPayTopUpStatus.Failed && !success))
+                    return AlreadyProcessed(topUp);
 
                 topUp.ResponseCode = Trim(responseCode, 10);
-                topUp.TransactionStatus = Trim(transactionStatus, 10);
+                topUp.TransactionStatus = Trim(Get("vnp_TransactionStatus"), 10);
                 topUp.VnpTransactionNo = Trim(Get("vnp_TransactionNo"), 30);
                 topUp.BankCode = Trim(Get("vnp_BankCode"), 30);
-                topUp.CompletedAt = _time.GetUtcNow().UtcDateTime;
+                topUp.CompletedAt = UtcNow;
 
-                bool success = responseCode == "00" && (transactionStatus == null || transactionStatus == "00");
                 if (!success)
                 {
                     topUp.Status = VnPayTopUpStatus.Failed;
                     await _db.SaveChangesAsync();
                     await tx.CommitAsync();
-                    _logger.LogInformation("VNPay: nạp tiền thất bại, mã tham chiếu {TxnRef}, mã lỗi {Code}", txnRef, responseCode);
-                    return new(VnPayCallbackStatus.PaymentFailed, $"Nạp tiền qua VNPay không thành công: {DescribeResponse(responseCode)}", topUp);
+                    _logger.LogInformation("VNPay: nạp tiền thất bại, mã tham chiếu {TxnRef}, mã lỗi {Code} / {Status}", txnRef, responseCode, topUp.TransactionStatus);
+                    return new(VnPayCallbackStatus.PaymentFailed, $"Nạp tiền qua VNPay không thành công: {DescribeFailure(topUp)}", topUp);
                 }
 
                 // Cộng tiền vào ví trong cùng transaction (BankService dùng transaction đang mở)
@@ -245,6 +311,94 @@ namespace DACN.Services.VnPay
             }
         }
 
+        private static VnPayCallbackResult AlreadyProcessed(VnPayTopUp topUp) => new(VnPayCallbackStatus.AlreadyProcessed,
+            topUp.Status == VnPayTopUpStatus.Succeeded
+                ? $"Giao dịch nạp {Money.Vnd(topUp.Amount)} qua VNPay đã được cộng vào ví trước đó."
+                : $"Giao dịch nạp tiền qua VNPay không thành công: {DescribeFailure(topUp)}", topUp);
+
+        // ===================== Hỏi lại VNPay =====================
+
+        public async Task<VnPayCallbackResult> ReconcileAsync(long topUpId, string? userId = null, CancellationToken cancellationToken = default)
+        {
+            if (!IsConfigured) return new(VnPayCallbackStatus.NotConfigured, "Chưa cấu hình cổng VNPay.");
+
+            var topUp = await _db.VnPayTopUps.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.Id == topUpId && (userId == null || t.UserId == userId), cancellationToken);
+            if (topUp == null) return new(VnPayCallbackStatus.NotFound, "Không tìm thấy giao dịch nạp tiền.");
+            if (!topUp.NeedsCheck) return AlreadyProcessed(topUp);
+
+            var response = await QueryAsync(topUp, cancellationToken);
+            var outcome = VnPayQuery.Evaluate(response, _options.TmnCode, _options.HashSecret, topUp.TxnRef);
+
+            if (outcome == VnPayQueryOutcome.Paid) return await SettleAsync(topUp.TxnRef, true, response, "00");
+            // vnp_ResponseCode của câu trả lời nói về câu hỏi, không phải lý do thanh toán lỗi: lý do nằm ở vnp_TransactionStatus
+            if (outcome == VnPayQueryOutcome.Failed) return await SettleAsync(topUp.TxnRef, false, response, null);
+
+            bool confirmed = outcome == VnPayQueryOutcome.NotPaid;
+            if (!confirmed)
+            {
+                response.TryGetValue("vnp_ResponseCode", out var code);
+                response.TryGetValue("vnp_Message", out var message);
+                _logger.LogWarning("VNPay: chưa truy vấn được kết quả, mã tham chiếu {TxnRef}, mã trả lời {Code} {Message}", topUp.TxnRef, code, message);
+            }
+
+            var now = UtcNow;
+            if (now >= ExpiresAt(topUp).AddMinutes(ExpireGraceMinutes))
+            {
+                // Quá hạn thì link không trả tiền được nữa nên chuyển Hết hạn. VNPay chưa xác nhận thì để trống TransactionStatus để còn hỏi lại:
+                // khách có thể đã trả tiền rồi. Chỉ đổi khi vẫn chưa có kết quả: trang trả về / IPN có thể vừa cộng tiền trong lúc app đang hỏi VNPay
+                var transactionStatus = confirmed ? NotCompleted : null;
+                await _db.VnPayTopUps
+                    .Where(t => t.Id == topUp.Id && (t.Status == VnPayTopUpStatus.Pending || t.Status == VnPayTopUpStatus.Expired))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(t => t.Status, VnPayTopUpStatus.Expired)
+                        .SetProperty(t => t.TransactionStatus, transactionStatus)
+                        .SetProperty(t => t.CompletedAt, t => t.CompletedAt ?? now), cancellationToken);
+                if (confirmed)
+                    return new(VnPayCallbackStatus.Expired, "Lần nạp này đã hết hạn và VNPay không ghi nhận thanh toán nào. Bạn có thể tạo lần nạp mới.", topUp);
+            }
+
+            return confirmed
+                ? new(VnPayCallbackStatus.StillPending, "VNPay chưa ghi nhận thanh toán cho lần nạp này.", topUp)
+                : new(VnPayCallbackStatus.Unverified, "VNPay chưa trả lời được kết quả của lần nạp này, vui lòng thử lại sau ít phút.", topUp);
+        }
+
+        /// <summary>Gọi API querydr. Lỗi mạng hoặc trả lời không đọc được thì trả về rỗng (coi như chưa biết kết quả).</summary>
+        private async Task<Dictionary<string, string?>> QueryAsync(VnPayTopUp topUp, CancellationToken cancellationToken)
+        {
+            var request = VnPayQuery.BuildRequest(_options.TmnCode, _options.HashSecret, topUp.TxnRef, CreateDateOf(topUp.TxnRef), VnpDate(UtcNow));
+            try
+            {
+                using var content = new StringContent(JsonSerializer.Serialize(request), Encoding.UTF8, "application/json");
+                using var response = await _http.CreateClient(HttpClientName).PostAsync(_options.QueryUrl, content, cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                    _logger.LogWarning("VNPay: API truy vấn giao dịch trả về HTTP {StatusCode}", (int)response.StatusCode);
+                return VnPayQuery.ParseResponse(await response.Content.ReadAsStringAsync(cancellationToken));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning("VNPay: không gọi được API truy vấn giao dịch ({Error})", ex.Message);
+                return new();
+            }
+        }
+
+        public Task<List<long>> GetIdsToCheckAsync(CancellationToken cancellationToken = default)
+        {
+            var recheckFrom = UtcNow.AddDays(-RecheckDays);
+            return _db.VnPayTopUps
+                .Where(t => t.Status == VnPayTopUpStatus.Pending
+                    || (t.Status == VnPayTopUpStatus.Expired && t.TransactionStatus == null && t.CreatedAt > recheckFrom))
+                .OrderBy(t => t.Id)
+                .Select(t => t.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        public Task<List<long>> GetPendingIdsAsync(string userId, CancellationToken cancellationToken = default) =>
+            _db.VnPayTopUps
+                .Where(t => t.UserId == userId && t.Status == VnPayTopUpStatus.Pending)
+                .Select(t => t.Id)
+                .ToListAsync(cancellationToken);
+
         public Task<List<VnPayTopUp>> GetRecentTopUpsAsync(string userId, int take) =>
             _db.VnPayTopUps.AsNoTracking()
                 .Where(t => t.UserId == userId)
@@ -254,6 +408,18 @@ namespace DACN.Services.VnPay
 
         private static string? Trim(string? value, int max) => value == null ? null : value.Length > max ? value[..max] : value;
 
+        /// <summary>Lý do một lần nạp thất bại: theo mã lỗi khi khách quay về, hoặc theo trạng thái giao dịch khi app tự hỏi lại VNPay.</summary>
+        public static string DescribeFailure(VnPayTopUp topUp) => !string.IsNullOrEmpty(topUp.ResponseCode)
+            ? DescribeResponse(topUp.ResponseCode)
+            : topUp.TransactionStatus switch
+            {
+                NotCompleted => "Bạn chưa hoàn tất thanh toán trước khi hết hạn.",
+                "02" => "Giao dịch bị lỗi tại VNPay.",
+                "04" => "Ngân hàng đã trừ tiền nhưng VNPay chưa ghi nhận thành công, vui lòng liên hệ VNPay để được hoàn lại.",
+                "07" => "Giao dịch bị nghi ngờ gian lận, vui lòng liên hệ VNPay.",
+                _ => "Không rõ kết quả."
+            };
+
         /// <summary>Ý nghĩa mã vnp_ResponseCode (theo bảng mã lỗi của VNPay).</summary>
         public static string DescribeResponse(string? code) => code switch
         {
@@ -261,7 +427,7 @@ namespace DACN.Services.VnPay
             "07" => "Giao dịch bị nghi ngờ gian lận, vui lòng liên hệ VNPay.",
             "09" => "Thẻ / tài khoản chưa đăng ký dịch vụ Internet Banking.",
             "10" => "Xác thực thông tin thẻ / tài khoản sai quá 3 lần.",
-            "11" => "Đã hết thời gian chờ thanh toán.",
+            "11" or "15" => "Đã hết thời gian chờ thanh toán.",
             "12" => "Thẻ / tài khoản bị khóa.",
             "13" => "Nhập sai mã OTP.",
             "24" => "Bạn đã hủy giao dịch.",

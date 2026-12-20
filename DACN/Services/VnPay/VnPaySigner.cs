@@ -53,11 +53,13 @@ namespace DACN.Services.VnPay
             var received = list.FirstOrDefault(p => p.Key == SecureHashKey).Value;
             if (string.IsNullOrEmpty(received) || string.IsNullOrEmpty(hashSecret)) return false;
 
-            var expected = HmacSha512(hashSecret, BuildSignData(list));
-            // So sánh thời gian hằng (không lộ chữ ký đúng qua thời gian phản hồi); chữ ký hex không phân biệt hoa thường
-            return CryptographicOperations.FixedTimeEquals(
+            return HashEquals(HmacSha512(hashSecret, BuildSignData(list)), received);
+        }
+
+        /// <summary>So sánh chữ ký với thời gian hằng (không lộ chữ ký đúng qua thời gian phản hồi); chữ ký hex không phân biệt hoa thường.</summary>
+        public static bool HashEquals(string expected, string? received) =>
+            !string.IsNullOrEmpty(received) && CryptographicOperations.FixedTimeEquals(
                 Encoding.ASCII.GetBytes(expected),
                 Encoding.ASCII.GetBytes(received.ToLowerInvariant()));
-        }
     }
 }

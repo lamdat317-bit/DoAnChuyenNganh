@@ -138,6 +138,7 @@ namespace DACN.Tests
         {
             Assert.Equal("Bạn đã hủy giao dịch.", VnPayService.DescribeResponse("24"));
             Assert.Contains("mã 42", VnPayService.DescribeResponse("42"));
+            Assert.Equal("Đã hết thời gian chờ thanh toán.", VnPayService.DescribeResponse("15")); // VNPay gửi mã 15 khi khách để quá giờ
         }
     }
 }

@@ -1,0 +1,38 @@
+@model DACN.Areas.Owner.Controllers.MessagesController.MessagesViewModel
+@using DACN.Services
+@* Danh bạ bên trái trang Tin nhắn. Trang tự nạp lại phần này khi có Quản lý sân mới (hoặc tài khoản bị xóa / đổi vai trò). *@
+@{
+    var isOwner = User.IsInRole(AppRoles.Owner);
+    var sel = Model.Selected;
+    string When(DateTime? utc)
+    {
+        if (utc == null) return "";
+        var l = DACN.Services.VnTime.FromUtc(utc.Value);
+        return l.Date == DACN.Services.VnTime.Today ? l.ToString("HH:mm") : l.ToString("dd/MM");
+    }
+}
+@if (!Model.Contacts.Any())
+{
+    <div class="text-center text-muted small p-4">
+        <i class="bi bi-person-x fs-4 d-block mb-1"></i>
+        @(isOwner ? "Chưa có tài khoản Quản lý sân nào. Bấm nút thêm ở trên để tạo." : "Chưa có tài khoản Chủ sân nào.")
+    </div>
+}
+@foreach (var c in Model.Contacts)
+{
+    var active = sel?.Id == c.Id;
+    <a class="chat-contact @(active ? "active" : "") @(c.Unread > 0 ? "has-unread" : "")" asp-action="Index" asp-route-with="@c.Id"
+       data-id="@c.Id" data-search="@((c.FullName + " " + c.Email + " " + string.Join(" ", c.Facilities)).ToLower())">
+        <span class="avatar">@c.Initials</span>
+        <span class="flex-grow-1 min-w-0">
+            <span class="d-flex justify-content-between gap-2">
+                <span class="name text-truncate">@c.FullName @if (c.IsLocked) { <i class="bi bi-lock-fill text-muted small" title="Tài khoản đang bị khóa"></i> }</span>
+                <span class="time" data-role="time">@When(c.LastAt)</span>
+            </span>
+            <span class="d-flex justify-content-between gap-2 align-items-center">
+                <span class="preview text-truncate" data-role="preview">@(c.LastMessage == null ? (c.Facilities.Any() ? string.Join(", ", c.Facilities) : "Chưa có tin nhắn") : (c.LastFromMe ? "Bạn: " : "") + c.LastMessage)</span>
+                <span class="chat-unread @(c.Unread == 0 ? "d-none" : "")" data-role="unread">@c.Unread</span>
+            </span>
+        </span>
+    </a>
+}

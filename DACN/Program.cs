@@ -92,6 +92,13 @@ builder.Services.AddSingleton(TimeProvider.System);
 // Nạp tiền vào ví qua cổng VNPay (sandbox: thẻ test, tiền giả). TmnCode / HashSecret đặt bằng user-secrets, xem README
 builder.Services.Configure<DACN.Services.VnPay.VnPayOptions>(builder.Configuration.GetSection(DACN.Services.VnPay.VnPayOptions.SectionName));
 builder.Services.AddScoped<DACN.Services.VnPay.IVnPayService, DACN.Services.VnPay.VnPayService>();
+builder.Services.AddHttpClient(DACN.Services.VnPay.VnPayService.HttpClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("DatSan247/1.0"); // máy chủ VNPay trả 403 nếu thiếu User-Agent
+});
+// Job nền: hỏi lại VNPay các lần nạp chưa có kết quả (khách đóng tab trước khi quay về app)
+builder.Services.AddHostedService<DACN.Services.VnPay.VnPayReconcileWorker>();
 
 // Trợ lý đặt sân trong khung chat: trợ lý offline trả lời bằng dữ liệu thật trong DB,
 // có Gemini API key (mục "Gemini", đặt key bằng user-secrets) thì Gemini hiểu câu hỏi và trả lời tự nhiên dựa trên dữ liệu đó

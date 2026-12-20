@@ -4,9 +4,12 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using DACN.Models;
+using DACN.Repositories;
 using DACN.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using static DACN.Areas.Admin.Controllers.UserController;
 
 namespace DACN.Areas.Owner.Controllers
 {
@@ -31,10 +34,13 @@ namespace DACN.Areas.Owner.Controllers
             public List<DirectMessage> Messages { get; set; } = new();
             public int LastSeenId { get; set; }
             public string MeId { get; set; } = string.Empty;
+
+            /// <summary>Cụm sân để giao khi Chủ sân tạo Quản lý sân mới ngay tại khung chat (Quản lý sân xem thì để trống).</summary>
+            public List<FacilityOption> Facilities { get; set; } = new();
         }
 
         [HttpGet]
-        public async Task<IActionResult> Index(string? with)
+        public async Task<IActionResult> Index(string? with, [FromServices] IUnitOfWork unitOfWork)
         {
             var vm = new MessagesViewModel { MeId = UserId };
             if (!string.IsNullOrEmpty(with))
@@ -51,7 +57,17 @@ namespace DACN.Areas.Owner.Controllers
                 vm.Selected.Unread = 0;
             }
             vm.Contacts = await _messages.GetContactsAsync(UserId);
+            if (User.IsInRole(AppRoles.Owner))
+                vm.Facilities = await unitOfWork.Context.Facilities.OrderBy(f => f.Name).Select(f => new FacilityOption(f.Id, f.Name)).ToListAsync();
             return View(vm);
+        }
+
+        /// <summary>Danh bạ bên trái (HTML): trang đang mở gọi lại khi danh sách người nhắn được thay đổi.</summary>
+        [HttpGet]
+        public async Task<IActionResult> Contacts(string? with)
+        {
+            var contacts = await _messages.GetContactsAsync(UserId);
+            return PartialView("_Contacts", new MessagesViewModel { MeId = UserId, Contacts = contacts, Selected = contacts.Find(c => c.Id == with) });
         }
 
         private static object ToJson(DirectMessage m, string me) => new

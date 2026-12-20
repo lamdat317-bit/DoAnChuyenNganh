@@ -87,11 +87,11 @@ namespace DACN.Areas.Admin.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CreateManager(CreateManagerViewModel model, [FromServices] IBankService bank,
-            [FromServices] INotificationService notifications, string? returnUrl)
+            [FromServices] INotificationService notifications, string? returnUrl, bool openChat = false)
         {
-            // Tạo từ nút "Thêm quản lý" trên thẻ cụm sân thì quay lại trang Quản lý sân
-            IActionResult Back() => !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl)
-                ? LocalRedirect(returnUrl)
+            // Tạo từ nút "Thêm quản lý" trên thẻ cụm sân thì quay lại trang Quản lý sân, tạo từ khung chat thì quay lại trang Tin nhắn
+            IActionResult Back() => openChat ? RedirectToAction("Index", "Messages", new { area = "Owner" })
+                : !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl)
                 : RedirectToAction(nameof(Index));
 
             if (model.Role == UserRole.Owner)
@@ -152,6 +152,8 @@ namespace DACN.Areas.Admin.Controllers
                     : assignedNames.Count > 1 ? $" Đã giao {assignedNames.Count} cụm sân."
                     : " Chưa giao cụm sân nào, hãy giao ở trang Quản lý sân.";
                 TempData["SuccessMessage"] = $"Đã cấp tài khoản [{AppRoles.Label(UserRole.FacilityManager)}] cho {user.FullName} ({user.Email}).{note}";
+                // Tạo từ khung chat: mở luôn cuộc trò chuyện với người vừa tạo
+                if (openChat) return RedirectToAction("Index", "Messages", new { area = "Owner", with = user.Id });
             }
             else
             {

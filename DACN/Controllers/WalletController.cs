@@ -98,8 +98,7 @@ namespace DACN.Controllers
             }
             try
             {
-                var callbackUrl = Url.Action(nameof(VnPayReturn), "Wallet", null, Request.Scheme)!;
-                var paymentUrl = await _vnPay.CreateTopUpUrlAsync(CurrentUserId, amount.Value, ClientIp(), callbackUrl, returnUrl);
+                var paymentUrl = await _vnPay.CreateTopUpUrlAsync(CurrentUserId, amount.Value, ClientIp(), VnPayCallbackUrl(), returnUrl);
                 return Redirect(paymentUrl);
             }
             catch (BankException ex)
@@ -108,6 +107,37 @@ namespace DACN.Controllers
                 return RedirectToAction(nameof(Index), new { returnUrl });
             }
         }
+
+        // POST /Wallet/VnPayResume → mở lại trang VNPay của một lần nạp đang chờ (lỡ đóng tab)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> VnPayResume(long id)
+        {
+            var paymentUrl = await _vnPay.GetResumeUrlAsync(CurrentUserId, id, ClientIp(), VnPayCallbackUrl());
+            if (paymentUrl != null) return Redirect(paymentUrl);
+            TempData["ErrorMessage"] = "Lần nạp này đã có kết quả hoặc đã hết hạn thanh toán. Vui lòng tạo lần nạp mới.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        // POST /Wallet/VnPayCheck → hỏi lại VNPay kết quả của một lần nạp đang chờ
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> VnPayCheck(long id, CancellationToken cancellationToken)
+        {
+            var result = await _vnPay.ReconcileAsync(id, CurrentUserId, cancellationToken);
+            var key = result.IsCredited ? "SuccessMessage"
+                : result.Status is VnPayCallbackStatus.StillPending or VnPayCallbackStatus.Unverified ? "WarningMessage"
+                : "ErrorMessage";
+            TempData[key] = result.Message;
+            return RedirectToAction(nameof(Index));
+        }
+
+        // GET /Wallet/VnPayPending → JSON id các lần nạp đang chờ: trang ví tự tải lại khi có lần nạp vừa có kết quả
+        [HttpGet]
+        public async Task<IActionResult> VnPayPending(CancellationToken cancellationToken) =>
+            Json(await _vnPay.GetPendingIdsAsync(CurrentUserId, cancellationToken));
+
+        private string VnPayCallbackUrl() => Url.Action(nameof(VnPayReturn), "Wallet", null, Request.Scheme)!;
 
         // GET /Wallet/VnPayReturn?vnp_...: VNPay chuyển khách về sau khi thanh toán.
         // Không bắt đăng nhập: kết quả được xác thực bằng chữ ký của VNPay, không dựa vào phiên đăng nhập.

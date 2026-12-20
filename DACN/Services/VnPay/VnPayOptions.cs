@@ -18,6 +18,12 @@ namespace DACN.Services.VnPay
         /// <summary>Trang thanh toán. Mặc định là môi trường sandbox (tiền giả, thẻ test).</summary>
         public string PaymentUrl { get; set; } = "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html";
 
+        /// <summary>
+        /// API truy vấn kết quả giao dịch (querydr), dùng để hỏi lại VNPay khi khách không quay về trang trả về.
+        /// Phải cùng môi trường với <see cref="PaymentUrl"/>: chạy thật thì đổi cả hai.
+        /// </summary>
+        public string QueryUrl { get; set; } = "https://sandbox.vnpaytest.vn/merchant_webapi/api/transaction";
+
         /// <summary>Thời gian khách được phép hoàn tất thanh toán trên trang VNPay (vnp_ExpireDate).</summary>
         public int ExpireMinutes { get; set; } = 15;
 
