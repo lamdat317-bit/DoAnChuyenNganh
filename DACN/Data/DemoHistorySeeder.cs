@@ -31,7 +31,7 @@ namespace DACN.Data
             (4, "Chỗ để xe rộng, có căng-tin. Phòng thay đồ nên sạch hơn chút."),
             (3, "Sân được, nhưng đèn một góc hơi tối vào buổi tối."),
             (5, "Nhân viên thân thiện, có cho thuê bóng và áo pitch. 10 điểm!"),
-            (4, "Vị trí dễ tìm, thanh toán VietQR nhanh gọn."),
+            (4, "Vị trí dễ tìm, đặt sân trên web nhanh gọn."),
             (5, "Chất lượng sân tốt nhất khu vực, giá cũng mềm."),
         };
 
@@ -105,9 +105,9 @@ namespace DACN.Data
                         TotalAmount = price,
                         Status = cancelled ? BookingStatus.Cancelled : BookingStatus.Completed,
                         PaymentStatus = cancelled ? PaymentStatus.Unpaid : PaymentStatus.Paid,
-                        PaymentMethod = cancelled ? null : "VietQR",
-                        PaidAt = cancelled ? null : createdAt.AddMinutes(5),
-                        PaymentTransactionRef = cancelled ? null : $"VTB-SEED-{date:yyyyMMdd}-{court.Id}{start.Hours:00}",
+                        // Đơn mẫu không có giao dịch ví nên ghi là trả tiền mặt lúc tới sân (không có mã giao dịch)
+                        PaymentMethod = cancelled ? null : "Tiền mặt tại quầy",
+                        PaidAt = cancelled ? null : DACN.Services.VnTime.ToUtc(date.ToDateTime(TimeOnly.FromTimeSpan(start))),
                         PaymentNote = cancelled ? "Khách hủy lịch" : "Dữ liệu mẫu",
                         CreatedAt = createdAt
                     });

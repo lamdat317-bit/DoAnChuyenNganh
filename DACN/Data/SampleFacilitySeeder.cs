@@ -240,8 +240,9 @@ namespace DACN.Data
                             TotalAmount = cs.PeakPrice,
                             Status = BookingStatus.Completed,
                             PaymentStatus = PaymentStatus.Paid,
-                            PaymentMethod = "VietQR",
-                            PaidAt = DACN.Services.VnTime.ToUtc(date.ToDateTime(TimeOnly.MinValue).AddDays(-1)),
+                            // Đơn mẫu không có giao dịch ví nên ghi là trả tiền mặt lúc tới sân
+                            PaymentMethod = "Tiền mặt tại quầy",
+                            PaidAt = DACN.Services.VnTime.ToUtc(date.ToDateTime(TimeOnly.FromTimeSpan(start))),
                             PaymentNote = "Dữ liệu mẫu",
                             CreatedAt = DACN.Services.VnTime.ToUtc(date.ToDateTime(TimeOnly.MinValue).AddDays(-1))
                         };

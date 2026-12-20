@@ -69,7 +69,7 @@
             <div class="d-flex gap-3 small text-muted mt-2">
                 <span><span class="legend-dot" style="background:var(--brand-100);border-color:var(--brand)"></span> Giờ thường</span>
                 <span><span class="legend-dot" style="background:#fed7aa;border-color:#f97316"></span> Giờ cao điểm</span>
-                <span><span class="legend-dot" style="background:var(--line-2);border-color:var(--line)"></span> Chưa đặt giá (150.000đ/giờ)</span>
+                <span><span class="legend-dot" style="background:var(--line-2);border-color:var(--line)"></span> Chưa có giá (khách chưa đặt được)</span>
             </div>
         </div>
     </div>
@@ -106,7 +106,7 @@
                         <tbody>
                             @if (!slots.Any())
                             {
-                                <tr><td colspan="4" class="text-center text-muted py-4">Chưa có khung giá. Hệ thống tính mặc định 150.000đ/giờ.</td></tr>
+                                <tr><td colspan="4" class="text-center text-muted py-4">Chưa có khung giá. Khách chưa đặt được sân này cho tới khi bạn thêm giá.</td></tr>
                             }
                             @foreach (var slot in slots)
                             {
