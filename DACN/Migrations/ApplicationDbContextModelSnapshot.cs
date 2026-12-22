@@ -185,7 +185,7 @@ namespace DACN.Migrations
 
                     b.HasIndex("BookingId", "Type")
                         .IsUnique()
-                        .HasFilter("[BookingId] IS NOT NULL");
+                        .HasFilter("[BookingId] IS NOT NULL AND [Type] IN (2, 3)");
 
                     b.HasIndex("FromAccountId", "CreatedAt");
 
@@ -255,6 +255,9 @@ namespace DACN.Migrations
                     b.Property<bool>("IsCounterBooking")
                         .HasColumnType("bit");
 
+                    b.Property<decimal?>("ListedAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<int?>("MemberTier")
                         .HasColumnType("int");
 
@@ -282,6 +285,10 @@ namespace DACN.Migrations
                     b.Property<string>("PaymentTransactionRef")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PriceReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<decimal?>("RefundAmount")
                         .HasColumnType("decimal(18,2)");
@@ -353,6 +360,9 @@ namespace DACN.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal?>("Amount")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<int>("BookingId")
                         .HasColumnType("int");
@@ -426,6 +436,11 @@ namespace DACN.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CourtType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<int>("FacilityId")
                         .HasColumnType("int");
@@ -1056,6 +1071,17 @@ namespace DACN.Migrations
                     b.Property<int>("Rating")
                         .HasColumnType("int");
 
+                    b.Property<string>("RemovalRequestReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("RemovalRequestedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RemovalRequestedById")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BookingId")
@@ -1147,6 +1173,9 @@ namespace DACN.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("ResponseCode")
                         .HasMaxLength(10)
                         .HasColumnType("nvarchar(10)");
@@ -1188,6 +1217,79 @@ namespace DACN.Migrations
                     b.ToTable("VnPayTopUps", t =>
                         {
                             t.HasCheckConstraint("CK_VnPayTopUps_Amount_Positive", "[Amount] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("DACN.Models.WalletWithdrawal", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("BankAccountName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("BankAccountNo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("BankName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("HoldTransactionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProcessedById")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<long?>("ReturnTransactionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HoldTransactionId");
+
+                    b.HasIndex("ReturnTransactionId");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_WalletWithdrawals_OnePending")
+                        .HasFilter("[Status] = 1");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("WalletWithdrawals", t =>
+                        {
+                            t.HasCheckConstraint("CK_WalletWithdrawals_Amount_Positive", "[Amount] > 0");
                         });
                 });
 
@@ -1688,6 +1790,32 @@ namespace DACN.Migrations
                         .IsRequired();
 
                     b.Navigation("BankTransaction");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("DACN.Models.WalletWithdrawal", b =>
+                {
+                    b.HasOne("DACN.Models.BankTransaction", "HoldTransaction")
+                        .WithMany()
+                        .HasForeignKey("HoldTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DACN.Models.BankTransaction", "ReturnTransaction")
+                        .WithMany()
+                        .HasForeignKey("ReturnTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("DACN.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("HoldTransaction");
+
+                    b.Navigation("ReturnTransaction");
 
                     b.Navigation("User");
                 });

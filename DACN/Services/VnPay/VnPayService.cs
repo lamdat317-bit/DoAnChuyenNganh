@@ -73,9 +73,11 @@ namespace DACN.Services.VnPay
 
         /// <summary>
         /// Ghi nhận một lần nạp (Pending) và trả về URL trang thanh toán VNPay.
+        /// <paramref name="payBeforeUtc"/>: nạp để trả một đơn đang giữ chỗ thì hạn thanh toán không được muộn hơn mốc này;
+        /// còn dưới <see cref="VnPayService.MinPayMinutes"/> phút thì từ chối, vì khách trả xong đơn cũng đã bị hủy.
         /// <paramref name="callbackUrl"/>: URL tuyệt đối VNPay chuyển khách về; <paramref name="appReturnUrl"/>: trang nội bộ quay lại sau khi nạp.
         /// </summary>
-        Task<string> CreateTopUpUrlAsync(string userId, long amount, string clientIp, string callbackUrl, string? appReturnUrl);
+        Task<string> CreateTopUpUrlAsync(string userId, long amount, string clientIp, string callbackUrl, string? appReturnUrl, DateTime? payBeforeUtc = null);
 
         /// <summary>
         /// Xử lý dữ liệu VNPay gửi về (trang trả về hoặc IPN): kiểm tra chữ ký, số tiền, rồi cộng tiền vào ví đúng 1 lần.
@@ -109,6 +111,9 @@ namespace DACN.Services.VnPay
     public class VnPayService : IVnPayService
     {
         public const string HttpClientName = "vnpay";
+
+        /// <summary>Thời gian tối thiểu để khách kịp nhập thẻ và OTP trên trang VNPay.</summary>
+        public const int MinPayMinutes = 3;
 
         /// <summary>Chờ thêm sau hạn thanh toán: khách có thể đang nhập OTP ở phút cuối.</summary>
         public const int ExpireGraceMinutes = 5;
@@ -149,19 +154,21 @@ namespace DACN.Services.VnPay
         /// <summary>Ngày giờ gửi cho VNPay: GMT+7, dạng yyyyMMddHHmmss.</summary>
         private static string VnpDate(DateTime utc) => VnTime.FromUtc(utc).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
 
-        /// <summary>Hạn thanh toán của một lần nạp (UTC).</summary>
-        private DateTime ExpiresAt(VnPayTopUp topUp) => topUp.CreatedAt.AddMinutes(_options.ExpireMinutes);
 
         /// <summary>vnp_CreateDate đã gửi khi tạo link: chính là 12 số đầu của mã tham chiếu (yyMMddHHmmss).</summary>
         public static string CreateDateOf(string txnRef) => "20" + txnRef[..12];
 
-        public async Task<string> CreateTopUpUrlAsync(string userId, long amount, string clientIp, string callbackUrl, string? appReturnUrl)
+        public async Task<string> CreateTopUpUrlAsync(string userId, long amount, string clientIp, string callbackUrl, string? appReturnUrl, DateTime? payBeforeUtc = null)
         {
             if (!IsConfigured) throw new BankException("Chưa cấu hình cổng VNPay.");
             if (amount < PaymentPolicy.MinDeposit || amount > PaymentPolicy.MaxDeposit)
                 throw new BankException($"Số tiền nạp phải từ {PaymentPolicy.MinDeposit:N0} ₫ đến {PaymentPolicy.MaxDeposit:N0} ₫.");
 
             var now = UtcNow;
+            var expiresAt = now.AddMinutes(_options.ExpireMinutes);
+            if (payBeforeUtc < expiresAt) expiresAt = payBeforeUtc.Value;
+            if (expiresAt < now.AddMinutes(Math.Min(MinPayMinutes, _options.ExpireMinutes)))
+                throw new BankException($"Đơn sắp hết thời gian giữ chỗ, không đủ {MinPayMinutes} phút để thanh toán qua VNPay. Hãy nạp ví trước rồi đặt lại khung giờ này.");
 
             VnPayTopUp topUp = null!;
             for (int attempt = 0; ; attempt++)
@@ -174,7 +181,8 @@ namespace DACN.Services.VnPay
                     Amount = amount,
                     Status = VnPayTopUpStatus.Pending,
                     ReturnUrl = appReturnUrl?.Length > 500 ? null : appReturnUrl,
-                    CreatedAt = now
+                    CreatedAt = now,
+                    ExpiresAt = expiresAt
                 };
                 _db.VnPayTopUps.Add(topUp);
                 try
@@ -197,7 +205,7 @@ namespace DACN.Services.VnPay
             if (!IsConfigured) return null;
             var topUp = await _db.VnPayTopUps.AsNoTracking()
                 .FirstOrDefaultAsync(t => t.Id == topUpId && t.UserId == userId && t.Status == VnPayTopUpStatus.Pending);
-            if (topUp == null || UtcNow >= ExpiresAt(topUp)) return null;
+            if (topUp == null || UtcNow >= topUp.ExpiresAt) return null;
             return await BuildPaymentUrlAsync(topUp, clientIp, callbackUrl);
         }
 
@@ -219,7 +227,7 @@ namespace DACN.Services.VnPay
                 ["vnp_ReturnUrl"] = callbackUrl,
                 ["vnp_IpAddr"] = clientIp,
                 ["vnp_CreateDate"] = CreateDateOf(topUp.TxnRef),
-                ["vnp_ExpireDate"] = VnpDate(ExpiresAt(topUp))
+                ["vnp_ExpireDate"] = VnpDate(topUp.ExpiresAt)
             };
             return VnPaySigner.CreatePaymentUrl(_options.PaymentUrl, parameters, _options.HashSecret);
         }
@@ -343,7 +351,7 @@ namespace DACN.Services.VnPay
             }
 
             var now = UtcNow;
-            if (now >= ExpiresAt(topUp).AddMinutes(ExpireGraceMinutes))
+            if (now >= topUp.ExpiresAt.AddMinutes(ExpireGraceMinutes))
             {
                 // Quá hạn thì link không trả tiền được nữa nên chuyển Hết hạn. VNPay chưa xác nhận thì để trống TransactionStatus để còn hỏi lại:
                 // khách có thể đã trả tiền rồi. Chỉ đổi khi vẫn chưa có kết quả: trang trả về / IPN có thể vừa cộng tiền trong lúc app đang hỏi VNPay

@@ -16,6 +16,7 @@
         <a class="@A("Owner", "Facility", "CheckIn")" asp-area="Owner" asp-controller="Facility" asp-action="CheckIn"><i class="bi bi-qr-code-scan"></i> Soát vé</a>
         @if (isOwner)
         {
+            <a class="@A("Owner", "Facility", "Cash")" asp-area="Owner" asp-controller="Facility" asp-action="Cash"><i class="bi bi-cash-stack"></i> Tiền mặt</a>
             <a class="@A("Owner", "Facility", "Statistics")" asp-area="Owner" asp-controller="Facility" asp-action="Statistics"><i class="bi bi-graph-up"></i> Thống kê</a>
         }
         <a class="@A("Owner", "Facility", "Reviews")" asp-area="Owner" asp-controller="Facility" asp-action="Reviews"><i class="bi bi-star"></i> Đánh giá</a>
@@ -31,7 +32,8 @@
         <a class="@A("Admin", "Dashboard")" asp-area="Admin" asp-controller="Dashboard" asp-action="Index"><i class="bi bi-speedometer2"></i> Tổng quan</a>
         <a class="@A("Admin", "User")" asp-area="Admin" asp-controller="User" asp-action="Index"><i class="bi bi-people"></i> Người dùng</a>
         <a class="@A("Admin", "Facilities", "Index")" asp-area="Admin" asp-controller="Facilities" asp-action="Index"><i class="bi bi-patch-check"></i> Duyệt cụm sân</a>
-        <a class="@A("Admin", "Bank")" asp-area="Admin" asp-controller="Bank" asp-action="Index"><i class="bi bi-bank"></i> Sổ cái giao dịch ví</a>
+        <a class="@A("Admin", "Bank", "Withdrawals")" asp-area="Admin" asp-controller="Bank" asp-action="Withdrawals"><i class="bi bi-box-arrow-up"></i> Yêu cầu rút tiền</a>
+        <a class="@A("Admin", "Bank", "Index")" asp-area="Admin" asp-controller="Bank" asp-action="Index"><i class="bi bi-bank"></i> Sổ cái giao dịch ví</a>
         @* Cụm sân và Thống kê doanh thu đã có ở mục "Quản lý sân" trên thanh menu chính.
            Hộp thư / Cấu hình email đã tắt trên web: SMTP cấu hình trong code (smtp.local.json / appsettings.json). *@
     }

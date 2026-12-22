@@ -18,7 +18,7 @@ namespace DACN.Tests;
 /// Máy không có LocalDB thì tự bỏ qua; đổi máy chủ bằng biến môi trường DACN_TEST_SQL.
 /// </summary>
 [Collection(SqlServerCollection.Name)]
-public class SqlServerIntegrationTests
+public partial class SqlServerIntegrationTests
 {
     private readonly SqlServerFixture _fx;
     public SqlServerIntegrationTests(SqlServerFixture fx) => _fx = fx;
@@ -62,8 +62,7 @@ public class SqlServerIntegrationTests
         var transfer = Task.Run(async () =>
         {
             await using var db = _fx.NewContext();
-            var ops = new CourtOperationsService(new UnitOfWork(db), new NoopNotifications(), NullLogger<CourtOperationsService>.Instance);
-            return await ops.TransferBookingAsync(first.Booking!.Id, s.Courts[1], "test", s.OwnerId);
+            return await Ops(db).TransferBookingAsync(first.Booking!.Id, s.Courts[1], "test", s.OwnerId);
         });
         var booking = Task.Run(() => BookAsync(s.Courts[1], s.Customers[1], H(18), H(19)));
         var results = await Task.WhenAll(transfer, booking);

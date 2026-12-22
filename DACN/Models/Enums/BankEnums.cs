@@ -8,11 +8,23 @@ namespace DACN.Models.Enums
         CourtOwner = 3   // Chủ sân: nhận tiền khách thanh toán, hoàn tiền khi hủy
     }
 
+    /// <summary>Trạng thái yêu cầu rút tiền từ ví.</summary>
+    public enum WithdrawalStatus
+    {
+        Pending = 1,   // Đã giữ tiền, chờ Chủ sân chuyển khoản
+        Paid = 2,      // Chủ sân đã chuyển khoản
+        Rejected = 3,  // Chủ sân từ chối, tiền đã về lại ví
+        Cancelled = 4  // Người yêu cầu tự hủy, tiền đã về lại ví
+    }
+
     /// <summary>Loại giao dịch.</summary>
     public enum BankTransactionType
     {
         Deposit = 1,  // Nạp tiền (giả lập)
         Payment = 2,  // Khách thanh toán đơn đặt sân → ví chủ sân
-        Refund = 3    // Chủ sân hoàn tiền đơn bị hủy → ví khách
+        Refund = 3,   // Chủ sân hoàn tiền đơn bị hủy hoặc bị khiếu nại → ví khách
+        PriceAdjustment = 4, // Đơn chuyển sang sân rẻ hơn: hoàn phần chênh lệch → ví khách
+        Withdrawal = 5,      // Yêu cầu rút tiền: ví người dùng → tài khoản SYSTEM giữ
+        WithdrawalReturn = 6 // Yêu cầu rút bị từ chối / tự hủy: SYSTEM → trả lại ví
     }
 }

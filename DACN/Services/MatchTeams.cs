@@ -11,6 +11,20 @@ namespace DACN.Services
     /// </summary>
     public static class MatchTeams
     {
+        /// <summary>
+        /// Số người mỗi đội điền sẵn khi đăng kèo: bóng đá theo loại sân đã đặt (không rõ thì 7), các môn dùng vợt là đánh đôi.
+        /// </summary>
+        public static int DefaultPlayersPerTeam(string? sportName, string? courtType = null)
+        {
+            if (sportName?.Contains("bóng đá", StringComparison.OrdinalIgnoreCase) != true) return 2;
+            var size = System.Text.RegularExpressions.Regex.Match(courtType ?? "", @"\d+");
+            return size.Success && int.TryParse(size.Value, out var n) && n is >= 3 and <= MaxPlayersPerTeam ? n : 7;
+        }
+
+        /// <summary>Tiền mỗi người khi chia đều tiền sân cho cả trận, làm tròn lên hàng nghìn để không thiếu tiền sân.</summary>
+        public static decimal CostPerPerson(decimal total, int players) =>
+            players <= 0 ? 0 : Math.Ceiling(total / players / 1000m) * 1000m;
+
         /// <summary>Số người mỗi đội tối đa của kèo Tìm đối (tổng hai đội không quá 50).</summary>
         public const int MaxPlayersPerTeam = 25;
 

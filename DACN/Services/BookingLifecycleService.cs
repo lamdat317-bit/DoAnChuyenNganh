@@ -32,11 +32,21 @@ namespace DACN.Services
             var today = DateOnly.FromDateTime(now);
             var nowTime = now.TimeOfDay;
 
-            return await _context.Bookings
+            var due = _context.Bookings
                 .Where(b => b.Status == BookingStatus.Confirmed
                          && b.PaymentStatus == PaymentStatus.Paid
-                         && (b.BookingDate < today || (b.BookingDate == today && b.EndTime <= nowTime)))
+                         && (b.BookingDate < today || (b.BookingDate == today && b.EndTime <= nowTime)));
+            var ids = await due.Select(b => b.Id).ToListAsync(ct);
+            if (ids.Count == 0) return 0;
+
+            // Lọc lại điều kiện lúc cập nhật: nhân viên có thể vừa hủy hoặc ghi nhận khách không đến
+            var updated = await due.Where(b => ids.Contains(b.Id))
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BookingStatus.Completed), ct);
+
+            var completed = await _context.Bookings.AsNoTracking()
+                .Where(b => ids.Contains(b.Id) && b.Status == BookingStatus.Completed).ToListAsync(ct);
+            await Membership.NotifyTierUpAsync(_context, _notifications, completed, DateTime.UtcNow);
+            return updated;
         }
 
         /// <summary>Kèo đã qua giờ kết thúc → Đã đấu xong, để "Kèo của tôi" không còn hiện kèo cũ là đang tuyển.</summary>

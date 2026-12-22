@@ -51,32 +51,35 @@ namespace DACN.Services
         /// Khách đặt sân online: đơn ở trạng thái Pending, giữ chỗ trong <see cref="BookingRules.HoldMinutes"/> phút chờ thanh toán.
         /// </summary>
         public Task<BookingResult> CreateBookingAsync(BookingDto dto)
-            => CreateBookingsCoreAsync(new List<BookingDto> { dto }, isCounterBooking: false, totalAmountOverride: null, isPaid: false, actorId: null);
+            => CreateBookingsCoreAsync(new List<BookingDto> { dto }, isCounterBooking: false, totalAmountOverride: null, isPaid: false, actorId: null, priceReason: null);
 
         /// <summary>
         /// Khách đặt NHIỀU sân con (cùng 1 cụm sân) trong 1 lần: tất cả đơn được tạo trong cùng 1 transaction
         /// (thiếu 1 sân là không tạo đơn nào), dùng chung mã nhóm để giữ chỗ và thanh toán 1 lần.
         /// </summary>
         public Task<BookingResult> CreateGroupBookingAsync(List<BookingDto> items)
-            => CreateBookingsCoreAsync(items, isCounterBooking: false, totalAmountOverride: null, isPaid: false, actorId: null);
+            => CreateBookingsCoreAsync(items, isCounterBooking: false, totalAmountOverride: null, isPaid: false, actorId: null, priceReason: null);
 
         /// <summary>
         /// Chủ sân đặt nhanh tại quầy: đơn được xác nhận ngay (Confirmed), có thể đã hoặc chưa thu tiền.
         /// </summary>
-        public Task<BookingResult> CreateCounterBookingAsync(BookingDto dto, decimal? totalAmountOverride, bool isPaid, string? actorId = null)
-            => CreateBookingsCoreAsync(new List<BookingDto> { dto }, isCounterBooking: true, totalAmountOverride, isPaid, actorId);
+        public Task<BookingResult> CreateCounterBookingAsync(BookingDto dto, decimal? totalAmountOverride, bool isPaid, string? actorId = null, string? priceReason = null)
+            => CreateBookingsCoreAsync(new List<BookingDto> { dto }, isCounterBooking: true, totalAmountOverride, isPaid, actorId, priceReason);
 
         /// <summary>Chủ sân đặt tại quầy nhiều sân con cùng lúc (giá riêng, nếu nhập, áp dụng cho MỖI sân).</summary>
-        public Task<BookingResult> CreateCounterGroupBookingAsync(List<BookingDto> items, decimal? pricePerCourtOverride, bool isPaid, string? actorId = null)
-            => CreateBookingsCoreAsync(items, isCounterBooking: true, pricePerCourtOverride, isPaid, actorId);
+        public Task<BookingResult> CreateCounterGroupBookingAsync(List<BookingDto> items, decimal? pricePerCourtOverride, bool isPaid, string? actorId = null, string? priceReason = null)
+            => CreateBookingsCoreAsync(items, isCounterBooking: true, pricePerCourtOverride, isPaid, actorId, priceReason);
 
         /// <summary>
         /// Tạo 1 hoặc nhiều đơn đặt sân với cơ chế bảo vệ Race Condition & Double Booking bằng Serializable Transaction.
         /// Mọi sân con phải thuộc cùng 1 cụm sân. Dịch vụ đính kèm được ghi vào đơn đầu tiên
         /// (đơn đầu tiên bị hủy thì dịch vụ chuyển sang đơn còn lại của nhóm, xem PaymentService.MoveGroupServicesAsync).
         /// </summary>
-        private async Task<BookingResult> CreateBookingsCoreAsync(List<BookingDto> items, bool isCounterBooking, decimal? totalAmountOverride, bool isPaid, string? actorId)
+        private async Task<BookingResult> CreateBookingsCoreAsync(List<BookingDto> items, bool isCounterBooking, decimal? totalAmountOverride, bool isPaid, string? actorId, string? priceReason)
         {
+            priceReason = string.IsNullOrWhiteSpace(priceReason) ? null : priceReason.Trim();
+            if (priceReason?.Length > 200) return BookingResult.Failure("Lý do giá riêng tối đa 200 ký tự.");
+
             if (items == null || items.Count == 0)
             {
                 return BookingResult.Failure("Vui lòng chọn ít nhất một sân và khung giờ.");
@@ -150,6 +153,12 @@ namespace DACN.Services
                 return BookingResult.Failure("Bạn là chủ cụm sân này nên không cần đặt online. Hãy dùng Đặt tại quầy trong Bảng lịch.");
             }
 
+            // Email chưa xác nhận thì chưa giữ chỗ được: nếu không, một người lập nhiều tài khoản bằng email bịa là khóa được cả sân
+            if (!isCounterBooking && !await _unitOfWork.Context.Users.AnyAsync(u => u.Id == first.CustomerId && u.EmailConfirmed))
+            {
+                return BookingResult.Failure("Bạn cần xác nhận email trước khi đặt sân. Vào Hồ sơ cá nhân để gửi lại email xác nhận.");
+            }
+
             foreach (var dto in items)
             {
                 var c = courtById[dto.CourtId];
@@ -173,6 +182,12 @@ namespace DACN.Services
                 if (!(totalAmountOverride > 0) && BookingRules.UnpricedError(c.Name, c.TimeSlots, dto.StartTime, dto.EndTime) is { } priceError)
                 {
                     return BookingResult.Failure(isCounterBooking ? priceError + " Bạn có thể nhập giá riêng cho đơn tại quầy." : priceError);
+                }
+
+                if (totalAmountOverride > 0 && BookingRules.CounterPriceError(c.Name,
+                        BookingRules.CalculatePrice(c.TimeSlots, dto.StartTime, dto.EndTime), totalAmountOverride.Value, priceReason) is { } reasonError)
+                {
+                    return BookingResult.Failure(reasonError);
                 }
 
                 // Khách online chỉ đặt theo ô trên lịch và ô chưa bắt đầu; tại quầy nhân viên được đặt giờ lẻ / vào giữa ca
@@ -287,10 +302,10 @@ namespace DACN.Services
                     var c = courtById[dto.CourtId];
 
                     // Tính tiền sân theo bảng giá khung giờ (chủ sân đặt tại quầy được phép nhập giá riêng)
+                    decimal? listed = BookingRules.CalculatePrice(c.TimeSlots, dto.StartTime, dto.EndTime);
                     decimal courtAmount = totalAmountOverride.HasValue && totalAmountOverride.Value > 0
                         ? totalAmountOverride.Value
-                        : BookingRules.CalculatePrice(c.TimeSlots, dto.StartTime, dto.EndTime)
-                          ?? throw new InvalidOperationException("Khung giờ chưa có giá (đã kiểm tra ở bước trên).");
+                        : listed ?? throw new InvalidOperationException("Khung giờ chưa có giá (đã kiểm tra ở bước trên).");
                     decimal discount = MembershipPolicy.DiscountFor(member.Tier, courtAmount);
 
                     bool isFirst = created.Count == 0;
@@ -307,6 +322,8 @@ namespace DACN.Services
                         TotalAmount = courtAmount - discount + (isFirst ? servicesTotal : 0),
                         MemberTier = discount > 0 ? member.Tier : null,
                         DiscountAmount = discount,
+                        ListedAmount = listed,
+                        PriceReason = isCounterBooking && listed != courtAmount ? priceReason : null,
                         Status = isCounterBooking ? BookingStatus.Confirmed : BookingStatus.Pending,
                         PaymentStatus = isPaid ? PaymentStatus.Paid : PaymentStatus.Unpaid,
                         PaymentMethod = isPaid ? "Tiền mặt tại quầy" : null,
@@ -327,9 +344,11 @@ namespace DACN.Services
                     foreach (var b in created)
                     {
                         await BookingAudit.AddAsync(_unitOfWork.Context, b.Id, actorId, BookingLogAction.CounterCreated,
-                            $"{b.CustomerName} {b.CustomerPhone} · {b.TotalAmount:N0}đ" + (isPaid ? "" : " · chưa thu tiền"));
+                            $"{b.CustomerName} {b.CustomerPhone} · {b.TotalAmount:N0}đ"
+                            + (b.PriceReason == null ? "" : $" (niêm yết {b.ListedAmount:N0}đ: {b.PriceReason})")
+                            + (isPaid ? "" : " · chưa thu tiền"));
                         if (isPaid)
-                            await BookingAudit.AddAsync(_unitOfWork.Context, b.Id, actorId, BookingLogAction.CashCollected, $"Thu {b.TotalAmount:N0}đ");
+                            await BookingAudit.AddAsync(_unitOfWork.Context, b.Id, actorId, BookingLogAction.CashCollected, $"Thu {b.TotalAmount:N0}đ", b.TotalAmount);
                     }
                     await _unitOfWork.CompleteAsync();
                 }
@@ -397,8 +416,27 @@ namespace DACN.Services
                 .Select(b => new { b.Id, b.GroupCode })
                 .ToListAsync();
             var activeHolds = BookingRules.CountHoldGroups(holds.Select(h => (h.Id, h.GroupCode)));
-            return activeHolds >= MaxActiveHoldsPerCustomer
-                ? $"Bạn đang có {activeHolds} lượt giữ chỗ chưa thanh toán. Vui lòng thanh toán hoặc hủy bớt (vào Lịch đặt của tôi) trước khi đặt thêm."
+            if (activeHolds >= MaxActiveHoldsPerCustomer)
+                return $"Bạn đang có {activeHolds} lượt giữ chỗ chưa thanh toán. Vui lòng thanh toán hoặc hủy bớt (vào Lịch đặt của tôi) trước khi đặt thêm.";
+
+            // Giữ chỗ rồi bỏ, lặp lại cả ngày, cũng khóa được sân của người khác: đếm lượt quá hạn và lượt khách tự hủy khi chưa trả tiền
+            var since = DateTime.UtcNow.AddHours(-24);
+            var abandoned = await db.Bookings
+                .FromSqlInterpolated($"SELECT * FROM Bookings WITH (READCOMMITTED) WHERE CustomerId = {customerId}")
+                .AsNoTracking()
+                .Where(b => b.Status == BookingStatus.Cancelled && b.PaymentStatus == PaymentStatus.Unpaid
+                            && !b.IsCounterBooking && b.CreatedAt >= since)
+                .Select(b => new { b.Id, b.GroupCode, Expired = b.PaymentNote == ExpiredHoldNote })
+                .ToListAsync();
+            // Sân hủy hoặc ghi nhận không đến thì không tính là khách bỏ giữ chỗ
+            var ids = abandoned.Where(h => !h.Expired).Select(h => h.Id).ToList();
+            var byCustomer = ids.Count == 0 ? new List<int>() : await db.BookingLogs
+                .FromSqlRaw("SELECT * FROM BookingLogs WITH (READCOMMITTED)")
+                .AsNoTracking()
+                .Where(l => ids.Contains(l.BookingId) && l.Action == BookingLogAction.CancelledByCustomer)
+                .Select(l => l.BookingId).ToListAsync();
+            return BookingRules.CountHoldGroups(abandoned.Where(h => h.Expired || byCustomer.Contains(h.Id)).Select(h => (h.Id, h.GroupCode))) >= PaymentPolicy.MaxAbandonedHoldsPerDay
+                ? $"Trong 24 giờ qua bạn đã giữ chỗ {PaymentPolicy.MaxAbandonedHoldsPerDay} lượt mà không thanh toán nên tạm thời chưa đặt online được. Vui lòng thử lại sau hoặc gọi trực tiếp cho sân."
                 : null;
         }
 
@@ -802,7 +840,7 @@ namespace DACN.Services
             else if (statusChanged && !collecting)
                 await BookingAudit.AddAsync(db, bookingId, actorId, BookingLogAction.Confirmed);
             if (collecting)
-                await BookingAudit.AddAsync(db, bookingId, actorId, BookingLogAction.CashCollected, $"Thu {booking.TotalAmount:N0}đ");
+                await BookingAudit.AddAsync(db, bookingId, actorId, BookingLogAction.CashCollected, $"Thu {booking.TotalAmount:N0}đ", booking.TotalAmount);
 
             bool isActiveAfter = BookingRules.IsActiveNow(booking, now);
 
@@ -842,6 +880,9 @@ namespace DACN.Services
 
             _logger.LogInformation("Cập nhật đơn đặt sân {BookingId}: Status={Status}, Payment={Payment}",
                 bookingId, status, paymentStatus);
+
+            if (status == BookingStatus.Completed && booking.PaymentStatus == PaymentStatus.Paid && (statusChanged || collecting))
+                await Membership.NotifyTierUpAsync(db, _notifications, new[] { booking }, DateTime.UtcNow);
 
             // Khách đã nhận tin "đơn bị hủy": đơn có hiệu lực trở lại thì phải báo, không thì khách không tới
             if (wasCancelled && !booking.IsCounterBooking)
@@ -975,6 +1016,7 @@ namespace DACN.Services
                     + " Nếu có nhầm lẫn, vui lòng liên hệ chủ sân.",
                     $"/Booking/Confirmation?bookingId={booking.Id}", "bi-person-x", "amber");
             }
+            if (paid) await Membership.NotifyTierUpAsync(_unitOfWork.Context, _notifications, new[] { booking }, now);
             return BookingResult.Success(booking, paid
                 ? $"Đã ghi nhận khách đơn #BK-{bookingId} không đến. Tiền đã thanh toán được giữ lại."
                 : $"Đã ghi nhận khách đơn #BK-{bookingId} không đến và hủy đơn chưa thu tiền.");

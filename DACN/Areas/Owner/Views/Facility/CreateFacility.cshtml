@@ -94,6 +94,9 @@
                         <label asp-for="InitialCourtName" class="form-label"></label>
                         <input asp-for="InitialCourtName" class="form-control" placeholder="VD: Sân 5A" />
                         <span asp-validation-for="InitialCourtName" class="text-danger small"></span>
+                        <label asp-for="InitialCourtType" class="form-label mt-2"></label>
+                        <input asp-for="InitialCourtType" class="form-control" list="courtTypes" placeholder="VD: Sân 5 người" />
+                        <datalist id="courtTypes">@foreach (var t in DACN.Services.CourtTypes.Suggestions) {<option value="@t"></option>}</datalist>
                     </div>
                     <div class="col-md-5">
                         <label asp-for="InitialPrice" class="form-label"></label>

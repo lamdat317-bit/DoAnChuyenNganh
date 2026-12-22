@@ -10,7 +10,18 @@ namespace DACN.Services
         public const long MinDeposit = 10_000;
         public const long MaxDeposit = 50_000_000;
 
+        // ----- Rút tiền -----
+        public const long MinWithdrawal = 50_000;
+        public const long MaxWithdrawal = 50_000_000;
+
+        // ----- Hoàn tiền theo khiếu nại -----
+        /// <summary>Chủ sân hoàn tiền theo khiếu nại được trong ngần này ngày sau khi kết thúc giờ chơi.</summary>
+        public const int ComplaintRefundDays = 7;
+
         // ----- Giữ chỗ -----
+        /// <summary>Trong 24 giờ, một tài khoản bỏ (không thanh toán) ngần này lượt giữ chỗ thì tạm không đặt online được.</summary>
+        public const int MaxAbandonedHoldsPerDay = 5;
+
         /// <summary>Đơn PENDING chưa thanh toán quá ngần này phút thì tự hủy để nhả sân.</summary>
         public const int HoldMinutes = 15;
 

@@ -198,10 +198,11 @@
                         var sharedNames = facility.Courts.Where(c => c.Id != court.Id && sharedCourts.SameGround(c.Id, court.Id)).OrderBy(c => c.Name).Select(c => c.Name).ToList();
                         var unpriced = slots.Count > 0 ? DACN.Services.BookingRules.UnpricedOpenHours(facility, slots) : new();
                         <div class="col-md-6 col-xl-4">
-                            <div class="court-row h-100">
+                            <div class="court-row h-100 flex-wrap">
                                 <span class="status-dot @(court.IsActive && !underMaintenance ? "on" : "off")"></span>
-                                <div class="flex-grow-1 min-w-0">
+                                <div class="min-w-0" style="flex:1 1 200px">
                                     <div class="fw-semibold text-ink text-truncate">@court.Name</div>
+                                    <div class="small text-muted">@court.CourtType</div>
                                     <div class="small @(slots.Count > 0 ? "text-muted" : "text-danger")">@(slots.Count > 0 ? $"{slots.Count} khung giờ · {priceText}" : "Chưa có bảng giá: khách chưa đặt được")</div>
                                     @if (unpriced.Any())
                                     {
@@ -220,6 +221,7 @@
                                         <div class="small @(underMaintenance ? "text-danger" : "text-warning")" title="@maint.Reason"><i class="bi bi-tools me-1"></i>@(underMaintenance ? "Đang bảo trì" : "Sắp bảo trì") @DACN.Services.BookingRules.MaintenanceText(maint)</div>
                                     }
                                 </div>
+                                <button type="button" class="btn btn-light btn-sm" data-bs-toggle="modal" data-bs-target="#editCourtModal" title="Sửa tên, loại sân" data-id="@court.Id" data-name="@court.Name" data-type="@court.CourtType"><i class="bi bi-pencil"></i></button>
                                 <a asp-action="ManageTimeSlots" asp-route-courtId="@court.Id" class="btn btn-light btn-sm" title="Bảng giá"><i class="bi bi-tags"></i></a>
                                 <a asp-action="Maintenance" asp-route-facilityId="@facility.Id" asp-route-courtId="@court.Id" class="btn btn-light btn-sm" title="Lịch bảo trì sân"><i class="bi bi-tools"></i></a>
                                 @if (facility.Courts.Count > 1)
@@ -266,6 +268,34 @@
     </div>
 </div>
 
+<datalist id="courtTypes">@foreach (var t in DACN.Services.CourtTypes.Suggestions) {<option value="@t"></option>}</datalist>
+
+<!-- Sửa sân con (dùng chung) -->
+<div class="modal fade" id="editCourtModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form asp-action="EditCourt" method="post">
+                <input type="hidden" name="courtId" id="editCourtId" />
+                <div class="modal-header">
+                    <h5 class="modal-title">Sửa sân con</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="editCourtName">Tên sân con</label>
+                    <input type="text" id="editCourtName" name="name" class="form-control" maxlength="100" required />
+                    <label class="form-label mt-3" for="editCourtType">Loại sân</label>
+                    <input type="text" id="editCourtType" name="courtType" class="form-control" maxlength="50" list="courtTypes" required />
+                    <div class="form-text">Khi một sân bảo trì, đơn chỉ được tự chuyển sang sân cùng loại.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-primary">Lưu</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <!-- Add court modal (dùng chung) -->
 <div class="modal fade" id="addCourtModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -279,7 +309,9 @@
                 <div class="modal-body">
                     <label class="form-label" for="newCourtName">Tên sân con</label>
                     <input type="text" id="newCourtName" name="name" class="form-control" maxlength="100" placeholder="VD: Sân 5C, Sân Pickleball 03" required />
-                    <div class="form-text">Sân mới được tạo kèm khung giờ mặc định theo giờ mở cửa của cụm sân.</div>
+                    <label class="form-label mt-3" for="newCourtType">Loại sân</label>
+                    <input type="text" id="newCourtType" name="courtType" class="form-control" maxlength="50" list="courtTypes" placeholder="VD: Sân 5 người, Sân 7 người" />
+                    <div class="form-text">Khi một sân bảo trì, đơn chỉ được tự chuyển sang sân cùng loại. Sân mới có khung giờ mặc định theo giờ mở cửa của cụm sân.</div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
@@ -384,6 +416,12 @@
 
 @section Scripts {
     <script>
+        document.getElementById('editCourtModal').addEventListener('show.bs.modal', function (e) {
+            const d = e.relatedTarget.dataset;
+            document.getElementById('editCourtId').value = d.id;
+            document.getElementById('editCourtName').value = d.name;
+            document.getElementById('editCourtType').value = d.type;
+        });
         document.getElementById('addCourtModal').addEventListener('show.bs.modal', function (e) {
             document.getElementById('addCourtFacilityId').value = e.relatedTarget.dataset.id;
             document.getElementById('addCourtFacilityName').textContent = e.relatedTarget.dataset.name;

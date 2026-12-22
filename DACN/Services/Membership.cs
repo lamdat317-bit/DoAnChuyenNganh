@@ -123,6 +123,24 @@ namespace DACN.Services
 
     public static class Membership
     {
+        /// <summary>
+        /// Báo cho khách khi các đơn vừa Hoàn thành đưa họ lên hạng mới. Gọi sau khi đã lưu trạng thái Hoàn thành:
+        /// tiền chỉ tính vào hạng ở thời điểm đó, không phải lúc thanh toán. Hạng trước đó tính bằng cách bớt chính các đơn này ra.
+        /// </summary>
+        public static async Task NotifyTierUpAsync(ApplicationDbContext db, INotificationService notifications, IEnumerable<Booking> completed, DateTime nowUtc)
+        {
+            foreach (var byCustomer in completed.Where(b => !b.IsCounterBooking).GroupBy(b => b.CustomerId))
+            {
+                var added = byCustomer.Sum(MembershipPolicy.SpentOn);
+                if (added <= 0) continue;
+                var after = await GetStatusAsync(db, byCustomer.Key, nowUtc);
+                if (after.Tier <= MembershipPolicy.TierFor(after.Spent - added)) continue;
+                await notifications.NotifyUserAsync(byCustomer.Key, $"Bạn đã lên hạng {after.Label}",
+                    $"Chi tiêu 12 tháng gần nhất đạt {after.Spent:N0}đ. Bạn được giảm {after.DiscountPercent}% tiền sân từ lần đặt sau.",
+                    "/Account/Profile", "bi-gem", "green", sendEmail: true);
+            }
+        }
+
         /// <summary>Đọc hạng hiện tại của khách từ các đơn họ tự đặt online.</summary>
         public static async Task<MemberStatus> GetStatusAsync(ApplicationDbContext db, string? userId, DateTime nowUtc)
         {

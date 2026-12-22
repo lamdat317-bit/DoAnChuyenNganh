@@ -39,16 +39,15 @@ namespace DACN.Areas.Admin.Controllers
                 .OrderBy(f => f.Name)
                 .ToListAsync();
 
-            var bookings = await _unitOfWork.Bookings.Query()
-                .Include(b => b.Court)
+            // SQL Server cộng sẵn theo cụm sân và tháng: số dòng trả về không tăng theo số đơn
+            var totals = await _unitOfWork.Bookings.Query().SelectRevenue()
+                .GroupBy(r => new { r.FacilityId, r.Date.Year, r.Date.Month })
+                .Select(g => new { g.Key.FacilityId, g.Key.Year, g.Key.Month, Count = g.Count(), Revenue = g.Sum(r => r.Revenue) })
                 .ToListAsync();
-
-            static bool IsRevenue(Booking b) => BookingRules.RevenueOf(b) > 0;
 
             var today = DateOnly.FromDateTime(VnTime.Today);
             var monthStart = new DateOnly(today.Year, today.Month, 1);
-            var nextMonth = monthStart.AddMonths(1); // đơn đặt trước cho tháng sau không tính vào tháng này
-            var thisMonth = bookings.Where(b => b.BookingDate >= monthStart && b.BookingDate < nextMonth).ToList();
+            var thisMonth = totals.Where(t => t.Year == monthStart.Year && t.Month == monthStart.Month).ToList(); // đơn đặt trước cho tháng sau không tính
             var reviews = facilities.SelectMany(f => f.Reviews).ToList();
             var facilityById = facilities.ToDictionary(f => f.Id);
 
@@ -59,10 +58,10 @@ namespace DACN.Areas.Admin.Controllers
                 TotalManagers = users.Count(r => r == UserRole.FacilityManager),
                 TotalFacilities = facilities.Count,
                 TotalCourts = facilities.Sum(f => f.Courts.Count),
-                TotalBookings = bookings.Count,
-                BookingsThisMonth = thisMonth.Count,
-                RevenueThisMonth = thisMonth.Where(IsRevenue).Sum(BookingRules.RevenueOf),
-                RevenueAllTime = bookings.Where(IsRevenue).Sum(BookingRules.RevenueOf),
+                TotalBookings = totals.Sum(t => t.Count),
+                BookingsThisMonth = thisMonth.Sum(t => t.Count),
+                RevenueThisMonth = thisMonth.Sum(t => t.Revenue),
+                RevenueAllTime = totals.Sum(t => t.Revenue),
                 TotalReviews = reviews.Count,
                 AverageRating = reviews.Count > 0 ? reviews.Average(r => r.Rating) : 0
             };
@@ -70,25 +69,25 @@ namespace DACN.Areas.Admin.Controllers
             for (int i = 11; i >= 0; i--)
             {
                 var m = monthStart.AddMonths(-i);
-                var month = bookings.Where(b => b.BookingDate.Year == m.Year && b.BookingDate.Month == m.Month).ToList();
+                var month = totals.Where(t => t.Year == m.Year && t.Month == m.Month).ToList();
                 vm.MonthlyRevenue.Add(new ChartPoint
                 {
                     Label = m.ToString("MM/yyyy"),
-                    Value = month.Where(IsRevenue).Sum(BookingRules.RevenueOf),
-                    Count = month.Count
+                    Value = month.Sum(t => t.Revenue),
+                    Count = month.Sum(t => t.Count)
                 });
             }
 
-            vm.BookingsBySport = bookings
-                .Where(b => b.Court != null && facilityById.ContainsKey(b.Court.FacilityId))
-                .GroupBy(b => facilityById[b.Court!.FacilityId].SportType?.Name ?? "Khác")
-                .Select(g => new ChartPoint { Label = g.Key, Count = g.Count(), Value = g.Where(IsRevenue).Sum(BookingRules.RevenueOf) })
+            vm.BookingsBySport = totals
+                .Where(t => facilityById.ContainsKey(t.FacilityId))
+                .GroupBy(t => facilityById[t.FacilityId].SportType?.Name ?? "Khác")
+                .Select(g => new ChartPoint { Label = g.Key, Count = g.Sum(t => t.Count), Value = g.Sum(t => t.Revenue) })
                 .OrderByDescending(p => p.Count)
                 .ToList();
 
             vm.Facilities = facilities.Select(f =>
             {
-                var fb = bookings.Where(b => b.Court != null && b.Court.FacilityId == f.Id).ToList();
+                var fb = totals.Where(t => t.FacilityId == f.Id).ToList();
                 return new AdminFacilityRow
                 {
                     Id = f.Id,
@@ -98,8 +97,8 @@ namespace DACN.Areas.Admin.Controllers
                     OwnerName = f.Owner?.FullName ?? "(không rõ)",
                     OwnerEmail = f.Owner?.Email,
                     CourtCount = f.Courts.Count,
-                    BookingCount = fb.Count,
-                    Revenue = fb.Where(IsRevenue).Sum(BookingRules.RevenueOf),
+                    BookingCount = fb.Sum(t => t.Count),
+                    Revenue = fb.Sum(t => t.Revenue),
                     ReviewCount = f.Reviews.Count,
                     AverageRating = f.Reviews.Count > 0 ? f.Reviews.Average(r => r.Rating) : 0
                 };

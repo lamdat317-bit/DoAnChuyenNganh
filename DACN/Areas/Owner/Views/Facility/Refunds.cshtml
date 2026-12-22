@@ -78,7 +78,7 @@
                             </td>
                             <td>
                                 <div class="fw-semibold text-ink">@b.Court?.Name · @b.BookingDate.ToString("dd/MM/yyyy")</div>
-                                <div class="small text-muted">@BookingRules.Hm(b.StartTime) – @BookingRules.Hm(b.EndTime) · hủy @(DACN.Services.VnTime.FromUtc(b.CancelledAt)?.ToString("dd/MM HH:mm") ?? "")</div>
+                                <div class="small text-muted">@BookingRules.Hm(b.StartTime) – @BookingRules.Hm(b.EndTime) · @(b.CancelledAt == null ? "hoàn theo khiếu nại" : $"hủy {DACN.Services.VnTime.FromUtc(b.CancelledAt):dd/MM HH:mm}")</div>
                             </td>
                             <td class="small text-muted" style="max-width: 240px;">@(done ? b.RefundNote : (b.PaymentNote ?? "—"))</td>
                             <td class="text-end fw-bold text-accent">@amount.ToString("N0")đ</td>

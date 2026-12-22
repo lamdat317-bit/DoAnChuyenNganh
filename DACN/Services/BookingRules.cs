@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using DACN.Models;
+using DACN.Models.DTOs;
 using DACN.Models.Enums;
 
 namespace DACN.Services
@@ -79,6 +80,22 @@ namespace DACN.Services
                 return Math.Max(0, b.TotalAmount - b.RefundAmount.Value);
             return 0;
         }
+
+        /// <summary>
+        /// <see cref="RevenueOf"/> viết cho SQL Server: cộng tiền ngay trong cơ sở dữ liệu, không nạp từng đơn vào bộ nhớ.
+        /// Hai cách tính phải cho cùng kết quả (có test so sánh).
+        /// </summary>
+        public static IQueryable<BookingRevenue> SelectRevenue(this IQueryable<Booking> bookings) =>
+            bookings.Select(b => new BookingRevenue
+            {
+                FacilityId = b.Court!.FacilityId,
+                Date = b.BookingDate,
+                Revenue = b.PaymentStatus == PaymentStatus.Paid && b.Status != BookingStatus.Cancelled ? b.TotalAmount
+                    : b.PaymentStatus == PaymentStatus.Paid
+                        || ((b.PaymentStatus == PaymentStatus.RefundPending || b.PaymentStatus == PaymentStatus.Refunded) && b.RefundAmount != null)
+                        ? (b.TotalAmount > (b.RefundAmount ?? 0) ? b.TotalAmount - (b.RefundAmount ?? 0) : 0)
+                        : 0
+            });
 
         /// <summary>Số tiền hoàn theo phần trăm (làm tròn xuống tới đồng, giống <see cref="PaymentPolicy.RefundAmount"/>).</summary>
         public static decimal RefundAmountFor(decimal total, int percent) =>
@@ -166,6 +183,50 @@ namespace DACN.Services
                 return $"Đơn #BK-{booking.Id} đã trả tiền và đã tới giờ chơi. Chỉ Chủ sân hủy và hoàn tiền được.";
             return null;
         }
+
+        /// <summary>
+        /// Lý do KHÔNG hoàn tiền theo khiếu nại được; null nếu được. Dành cho đơn đã chơi xong nhưng sân có lỗi
+        /// (hỏng đèn, mưa ngập, giao sân trễ): đơn vẫn là Hoàn thành, chỉ trả lại một phần hoặc toàn bộ tiền, một lần.
+        /// Đơn chưa kết thúc thì dùng Hủy đơn.
+        /// </summary>
+        public static string? GetComplaintRefundBlockReason(Booking booking, DateTime nowLocal)
+        {
+            if (booking.Status != BookingStatus.Completed)
+                return $"Đơn #BK-{booking.Id} chưa hoàn thành. Muốn trả tiền cho đơn chưa chơi, hãy dùng Hủy đơn.";
+            if (booking.PaymentStatus == PaymentStatus.Refunded) return $"Đơn #BK-{booking.Id} đã được hoàn tiền trước đó.";
+            if (booking.PaymentStatus != PaymentStatus.Paid) return $"Đơn #BK-{booking.Id} chưa thu tiền nên không có gì để hoàn.";
+            if (EndsAt(booking).AddDays(PaymentPolicy.ComplaintRefundDays) < nowLocal)
+                return $"Đơn #BK-{booking.Id} đã kết thúc quá {PaymentPolicy.ComplaintRefundDays} ngày nên không hoàn tiền theo khiếu nại được.";
+            return null;
+        }
+
+        /// <summary>Đơn sắp tới: chưa hủy, chưa hoàn thành và chưa qua giờ kết thúc.</summary>
+        public static bool IsUpcoming(Booking booking, DateTime nowLocal) =>
+            booking.Status is not (BookingStatus.Cancelled or BookingStatus.Completed) && EndsAt(booking) > nowLocal;
+
+        /// <summary>Đơn đã chơi xong: đã hoàn thành, hoặc đã qua giờ kết thúc mà không bị hủy.</summary>
+        public static bool IsFinished(Booking booking, DateTime nowLocal) =>
+            booking.Status != BookingStatus.Cancelled && !IsUpcoming(booking, nowLocal);
+
+        /// <summary>
+        /// Tiền phải trả lại khách khi chuyển đơn sang sân có giá thấp hơn. <paramref name="courtAmount"/> là tiền sân khách đang chịu
+        /// (đã trừ giảm giá, không gồm dịch vụ); <paramref name="targetListed"/> là giá niêm yết của sân mới cho cùng khung giờ.
+        /// Sân mới đắt hơn hoặc chưa có bảng giá thì trả về 0: khách không phải bù thêm.
+        /// </summary>
+        public static decimal TransferPriceDifference(decimal courtAmount, decimal? targetListed, VipTier? memberTier)
+        {
+            if (targetListed is not { } listed) return 0m;
+            var target = listed - (memberTier is { } tier ? MembershipPolicy.DiscountFor(tier, listed) : 0m);
+            return Math.Max(0m, courtAmount - target);
+        }
+
+        /// <summary>
+        /// Lỗi giá riêng khi đặt tại quầy; null nếu hợp lệ. Thu khác giá niêm yết phải ghi lý do để Chủ sân đối soát được.
+        /// </summary>
+        public static string? CounterPriceError(string courtName, decimal? listed, decimal charged, string? reason) =>
+            listed is { } price && price != charged && string.IsNullOrWhiteSpace(reason)
+                ? $"{courtName}: giá niêm yết {price:N0}đ, giá nhập {charged:N0}đ. Vui lòng ghi lý do thu khác giá niêm yết."
+                : null;
 
         /// <summary>Lý do KHÔNG mở lại được đơn đã hủy; null nếu được (còn phải qua bước kiểm tra trùng lịch).</summary>
         public static string? GetReopenBlockReason(Booking booking, bool cancelledByCustomer, DateTime nowLocal)
@@ -500,9 +561,12 @@ namespace DACN.Services
                 };
             }
             if (b.Status == BookingStatus.Completed)
-                return b.PaymentStatus == PaymentStatus.Unpaid
-                    ? ("warning", "bi-cash-coin", "Đã chơi · Chưa thu tiền")
-                    : ("info", "bi-flag", "Đã hoàn thành");
+                return b.PaymentStatus switch
+                {
+                    PaymentStatus.Unpaid => ("warning", "bi-cash-coin", "Đã chơi · Chưa thu tiền"),
+                    PaymentStatus.Refunded => ("neutral", "bi-arrow-counterclockwise", $"Đã chơi · Hoàn {b.RefundAmount:N0}đ"),
+                    _ => ("info", "bi-flag", "Đã hoàn thành")
+                };
             return b.PaymentStatus switch
             {
                 PaymentStatus.Paid => ("success", "bi-check-circle", "Đã thanh toán"),

@@ -1,0 +1,85 @@
+@using DACN.Services
+@model List<DACN.Models.WalletWithdrawal>
+@{
+    ViewData["Title"] = "Yêu cầu rút tiền";
+    var processed = ViewBag.Processed as List<DACN.Models.WalletWithdrawal> ?? new();
+}
+
+<div class="page-header">
+    <div class="container">
+        <span class="eyebrow">Chủ sân · Hệ thống</span>
+        <h1>Yêu cầu rút tiền</h1>
+        <p class="sub">Chuyển khoản cho người yêu cầu ở ứng dụng ngân hàng trước, rồi xác nhận tại đây. Từ chối thì tiền về lại ví của họ.</p>
+        <partial name="_ManageNav" />
+    </div>
+</div>
+
+<div class="container">
+    <div class="panel overflow-hidden mb-4">
+        <div class="panel-header"><h5 class="panel-title"><i class="bi bi-hourglass-split"></i> Đang chờ <span class="text-muted small fw-normal">(@Model.Count)</span></h5></div>
+        @if (Model.Count == 0)
+        {
+            <div class="panel-body text-muted">Không có yêu cầu nào đang chờ.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead><tr><th>Yêu cầu</th><th>Người rút</th><th>Chuyển tới</th><th class="text-end">Số tiền</th><th style="min-width:300px">Xử lý</th></tr></thead>
+                    <tbody>
+                        @foreach (var w in Model)
+                        {
+                            <tr>
+                                <td class="small">#@w.Id<div class="text-muted">@VnTime.FromUtc(w.CreatedAt).ToString("dd/MM/yyyy HH:mm")</div></td>
+                                <td>@w.User?.FullName<div class="small text-muted">@w.User?.Email</div></td>
+                                <td>@w.BankName · <span class="font-monospace">@w.BankAccountNo</span><div class="small text-muted">@w.BankAccountName</div></td>
+                                <td class="text-end fw-bold text-nowrap">@Money.Vnd(w.Amount)</td>
+                                <td>
+                                    <form asp-action="MarkWithdrawalPaid" method="post" class="d-flex gap-2 mb-2" onsubmit="return confirm('Xác nhận bạn đã chuyển khoản @Money.Vnd(w.Amount)?');">
+                                        <input type="hidden" name="id" value="@w.Id" />
+                                        <input type="text" name="note" class="form-control form-control-sm" maxlength="200" placeholder="Mã giao dịch ngân hàng" />
+                                        <button type="submit" class="btn btn-primary btn-sm text-nowrap">Đã chuyển</button>
+                                    </form>
+                                    <form asp-action="RejectWithdrawal" method="post" class="d-flex gap-2">
+                                        <input type="hidden" name="id" value="@w.Id" />
+                                        <input type="text" name="reason" class="form-control form-control-sm" maxlength="200" required placeholder="Lý do từ chối" />
+                                        <button type="submit" class="btn btn-light text-danger btn-sm text-nowrap">Từ chối</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <div class="panel overflow-hidden">
+        <div class="panel-header"><h5 class="panel-title"><i class="bi bi-clock-history"></i> Đã xử lý gần đây</h5></div>
+        @if (processed.Count == 0)
+        {
+            <div class="panel-body text-muted">Chưa xử lý yêu cầu nào.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table align-middle mb-0 small">
+                    <thead><tr><th>Yêu cầu</th><th>Người rút</th><th>Chuyển tới</th><th>Kết quả</th><th class="text-end">Số tiền</th></tr></thead>
+                    <tbody>
+                        @foreach (var w in processed)
+                        {
+                            var (text, tone) = Money.WithdrawalBadge(w.Status);
+                            <tr>
+                                <td>#@w.Id · @VnTime.FromUtc(w.ProcessedAt)?.ToString("dd/MM/yyyy HH:mm")</td>
+                                <td>@w.User?.FullName</td>
+                                <td>@w.BankName · @w.BankAccountNo</td>
+                                <td><span class="badge-soft @tone">@text</span> <span class="text-muted">@w.Note</span></td>
+                                <td class="text-end fw-bold">@Money.Vnd(w.Amount)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>

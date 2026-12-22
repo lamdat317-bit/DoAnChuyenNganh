@@ -16,7 +16,7 @@ namespace DACN.Services
     {
         public const string SystemName = "Hệ thống";
 
-        public static async Task AddAsync(ApplicationDbContext db, int bookingId, string? actorId, BookingLogAction action, string? note = null)
+        public static async Task AddAsync(ApplicationDbContext db, int bookingId, string? actorId, BookingLogAction action, string? note = null, decimal? amount = null)
         {
             string? name = null;
             if (!string.IsNullOrEmpty(actorId))
@@ -29,6 +29,7 @@ namespace DACN.Services
                 ActorId = string.IsNullOrEmpty(actorId) ? null : actorId,
                 ActorName = Cut(string.IsNullOrWhiteSpace(name) ? SystemName : name, 100),
                 Note = string.IsNullOrWhiteSpace(note) ? null : Cut(note.Trim(), 500),
+                Amount = amount,
                 CreatedAt = System.DateTime.UtcNow
             });
         }
@@ -73,6 +74,7 @@ namespace DACN.Services
             BookingLogAction.Refunded => "Hoàn tiền",
             BookingLogAction.Reopened => "Mở lại đơn",
             BookingLogAction.NoShowUndone => "Bỏ ghi nhận không đến",
+            BookingLogAction.ComplaintRefunded => "Hoàn tiền theo khiếu nại",
             _ => action.ToString()
         };
 

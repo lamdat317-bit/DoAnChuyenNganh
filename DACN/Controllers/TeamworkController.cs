@@ -296,13 +296,17 @@ namespace DACN.Controllers
                     model.StartTime = booking.StartTime;
                     model.EndTime = booking.EndTime;
                     model.Title = $"Kèo {booking.Court?.Facility?.SportType?.Name ?? "thể thao"} tại {booking.Court?.Facility?.Name} ngày {booking.BookingDate:dd/MM}";
-                    model.CostPerPerson = Math.Round(booking.TotalAmount / 7, 0);
-                    model.CostSharingNote = $"Tổng tiền sân {booking.TotalAmount:N0} đ chia đều";
+                    var perTeam = MatchTeams.DefaultPlayersPerTeam(booking.Court?.Facility?.SportType?.Name, booking.Court?.CourtType);
+                    model.TotalSlots = perTeam * 2; // cả hai bên trên sân cùng chia tiền
+                    if (model.PostType == MatchPostType.FindOpponent) model.CurrentSlots = perTeam;
+                    model.CostPerPerson = MatchTeams.CostPerPerson(booking.TotalAmount, model.TotalSlots);
+                    model.CostSharingNote = $"Tổng tiền sân {booking.TotalAmount:N0} đ chia đều {model.TotalSlots} người";
+                    ViewBag.BookingTotal = booking.TotalAmount;
 
                     if (model.PostType == MatchPostType.FindOpponent)
                     {
                         model.Title = $"Tìm đối {booking.Court?.Facility?.SportType?.Name ?? "giao lưu"} tại {booking.Court?.Facility?.Name} ngày {booking.BookingDate:dd/MM}";
-                        model.CostPerPerson = Math.Round(booking.TotalAmount / Math.Max(1, model.TotalSlots), 0);
+
                         model.CostSharingNote = $"Tổng tiền sân {booking.TotalAmount:N0} đ, hai đội chia đôi";
                     }
                 }
@@ -359,6 +363,7 @@ namespace DACN.Controllers
 
                 // Lấy cụm sân và ngày giờ từ chính đơn, không tin giá trị gửi lên từ form:
                 // kèo phải diễn ra đúng khung giờ đã đặt sân (hủy đơn thì kèo hủy theo)
+                ViewBag.BookingTotal = booking.TotalAmount;
                 model.FacilityId = (await _unitOfWork.Courts.GetByIdAsync(booking.CourtId))?.FacilityId;
                 model.MatchDate = booking.BookingDate;
                 model.StartTime = booking.StartTime;
@@ -386,13 +391,12 @@ namespace DACN.Controllers
             if (!await _unitOfWork.SportTypes.AnyAsync(s => s.Id == model.SportTypeId))
                 ModelState.AddModelError(nameof(model.SportTypeId), "Vui lòng chọn môn thể thao hợp lệ.");
 
-            // Đã được nhận vào một kèo khác trùng giờ thì không thể có mặt ở cả hai nơi
-            if (ModelState.IsValid
-                && await MatchPostQueries.FindOverlapAsync(_unitOfWork.Context, currentUser, model.MatchDate, model.StartTime, model.EndTime,
-                    excludePostId: 0, includeOwnPosts: false) is { } clash)
-            {
-                ModelState.AddModelError(string.Empty, $"Bạn đã được nhận vào kèo {clash}. Hãy rút khỏi kèo đó trước khi đăng kèo mới trùng giờ.");
-            }
+            // Đã đăng hoặc đã được nhận vào một kèo khác trùng giờ thì không thể có mặt ở cả hai nơi
+            Task<string?> FindClashAsync() => MatchPostQueries.FindOverlapAsync(_unitOfWork.Context, currentUser,
+                model.MatchDate, model.StartTime, model.EndTime, excludePostId: 0, includeOwnPosts: true);
+            static string ClashMessage(string clash) => $"Bạn đang có kèo {clash} trùng giờ. Hãy xóa kèo đó (nếu bạn đăng) hoặc rút khỏi kèo đó trước khi đăng kèo mới.";
+            if (ModelState.IsValid && await FindClashAsync() is { } clash)
+                ModelState.AddModelError(string.Empty, ClashMessage(clash));
 
             if (!ModelState.IsValid)
             {
@@ -436,6 +440,13 @@ namespace DACN.Controllers
                     await AppLock.AcquireAsync(_unitOfWork.Context, $"match-booking:{post.BookingId}");
                     if (await FindActivePostIdForBookingAsync(post.BookingId.Value) is { } duplicateId)
                         return BackToDetail(duplicateId, "Đơn đặt sân này đã có kèo rồi. Mỗi đơn chỉ tạo được 1 kèo.");
+                }
+                // Cùng khóa với lúc đội trưởng nhận người: hai thao tác cùng lúc không thể đưa một người vào hai kèo trùng giờ
+                await AppLock.AcquireAsync(_unitOfWork.Context, PlayerLock(currentUserId));
+                if (await FindClashAsync() is { } lateClash)
+                {
+                    TempData["ErrorMessage"] = ClashMessage(lateClash);
+                    return RedirectToAction(nameof(MyMatches));
                 }
                 await _unitOfWork.MatchPosts.AddAsync(post);
                 await _unitOfWork.CompleteAsync();

@@ -122,7 +122,7 @@ namespace DACN.Areas.Owner.Controllers
                     id = c.Id,
                     unread = c.Id == with ? 0 : c.Unread,
                     last = c.LastMessage == null ? null : (c.LastFromMe ? "Bạn: " : "") + c.LastMessage,
-                    lastAt = VnTime.FromUtc(c.LastAt)?.ToString(VnTime.FromUtc(c.LastAt.Value).Date == VnTime.Today ? "HH:mm" : "dd/MM")
+                    lastAt = VnTime.FromUtc(c.LastAt) is { } last ? last.ToString(last.Date == VnTime.Today ? "HH:mm" : "dd/MM") : null
                 })
             });
         }

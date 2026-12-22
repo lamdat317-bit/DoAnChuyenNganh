@@ -9,12 +9,17 @@ using DACN.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace DACN.Controllers
 {
     public class AccountController : Controller
     {
+        /// <summary>Tên giới hạn tần suất theo IP (cấu hình trong Program.cs).</summary>
+        public const string LoginRateLimit = "login";
+        public const string EmailFormRateLimit = "email-form";
+
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly SignInManager<ApplicationUser> _signInManager;
         private readonly IUnitOfWork _unitOfWork;
@@ -56,6 +61,7 @@ namespace DACN.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(LoginRateLimit)]
         public async Task<IActionResult> Login(LoginViewModel model, string? returnUrl = null)
         {
             ViewData["ReturnUrl"] = returnUrl;
@@ -117,7 +123,9 @@ namespace DACN.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Register(RegisterViewModel model, [FromServices] DACN.Services.IBankService bank)
+        [EnableRateLimiting(EmailFormRateLimit)]
+        public async Task<IActionResult> Register(RegisterViewModel model, [FromServices] DACN.Services.IBankService bank,
+            [FromServices] DACN.Services.IAppEmailSender emailSender)
         {
             if (!ModelState.IsValid)
             {
@@ -141,7 +149,8 @@ namespace DACN.Controllers
                 PhoneNumber = model.PhoneNumber,
                 Role = UserRole.Customer,
                 CreatedAt = DateTime.UtcNow,
-                EmailConfirmed = true
+                // Phải bấm link trong email mới đặt sân được. Chạy thật mà chưa cấu hình SMTP thì không gửi được link nên coi như đã xác nhận
+                EmailConfirmed = !emailSender.IsConfigured && !_env.IsDevelopment()
             };
 
             var result = await _userManager.CreateAsync(user, model.Password);
@@ -150,8 +159,13 @@ namespace DACN.Controllers
             {
                 await bank.EnsureAccountAsync(user.Id); // tạo ví ngân hàng ảo cho tài khoản mới
                 await _signInManager.SignInAsync(user, isPersistent: true);
-                TempData["SuccessMessage"] = "Đăng ký tài khoản thành công! Bạn đã được đăng nhập.";
-                return RedirectToAction("Index", "Home");
+                if (user.EmailConfirmed)
+                {
+                    TempData["SuccessMessage"] = "Đăng ký tài khoản thành công! Bạn đã được đăng nhập.";
+                    return RedirectToAction("Index", "Home");
+                }
+                await SendConfirmationAsync(user, emailSender);
+                return RedirectToAction(nameof(ConfirmEmailSent));
             }
 
             foreach (var error in result.Errors)
@@ -181,12 +195,72 @@ namespace DACN.Controllers
         public IActionResult Ping() => NoContent();
 
 
+        // ===== Xác nhận email: tài khoản mới xem được mọi trang nhưng chưa đặt sân được (BookingService kiểm tra) =====
+
+        private async Task SendConfirmationAsync(ApplicationUser user, DACN.Services.IAppEmailSender emailSender)
+        {
+            var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+            var link = Url.Action(nameof(ConfirmEmail), "Account", new { userId = user.Id, token }, Request.Scheme)!;
+            var enc = System.Net.WebUtility.HtmlEncode(link);
+            var sent = await emailSender.SendAsync(user.Email!, "Xác nhận email DatSan247",
+                $@"<div style=""font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;border:1px solid #e5e9f0;border-radius:12px;overflow:hidden"">
+<div style=""background:#16a34a;color:#fff;padding:16px 20px;font-weight:700;font-size:18px"">DatSan247</div>
+<div style=""padding:20px;color:#0f172a""><p>Xin chào {System.Net.WebUtility.HtmlEncode(user.FullName)},</p>
+<p>Bấm nút dưới đây để xác nhận email và bắt đầu đặt sân. Link có hiệu lực trong 2 giờ, hết hạn thì gửi lại ở trang Hồ sơ cá nhân:</p>
+<p style=""text-align:center;margin:24px 0""><a href=""{enc}"" style=""background:#16a34a;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600"">Xác nhận email</a></p>
+<p style=""color:#64748b;font-size:13px"">Nếu bạn không đăng ký tài khoản này, hãy bỏ qua email.</p></div></div>");
+
+            // Máy cá nhân chưa cấu hình SMTP: hiện link ngay trên màn hình, giống link đặt lại mật khẩu
+            if (!sent && _env.IsDevelopment()) TempData["DevConfirmLink"] = link;
+        }
+
+        [Authorize]
+        [HttpGet]
+        public async Task<IActionResult> ConfirmEmailSent()
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null || user.EmailConfirmed) return RedirectToAction("Index", "Home");
+            ViewBag.Email = user.Email;
+            ViewBag.DevConfirmLink = TempData["DevConfirmLink"] as string;
+            return View();
+        }
+
+        [Authorize]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [EnableRateLimiting(EmailFormRateLimit)]
+        public async Task<IActionResult> ResendConfirmation([FromServices] DACN.Services.IAppEmailSender emailSender)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return RedirectToAction(nameof(Login));
+            if (user.EmailConfirmed)
+            {
+                TempData["SuccessMessage"] = "Email của bạn đã được xác nhận.";
+                return RedirectToAction(nameof(Profile));
+            }
+            await SendConfirmationAsync(user, emailSender);
+            return RedirectToAction(nameof(ConfirmEmailSent));
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> ConfirmEmail(string? userId, string? token)
+        {
+            var user = string.IsNullOrEmpty(userId) ? null : await _userManager.FindByIdAsync(userId);
+            bool ok = user != null && (user.EmailConfirmed
+                || (!string.IsNullOrEmpty(token) && (await _userManager.ConfirmEmailAsync(user, token)).Succeeded));
+            TempData[ok ? "SuccessMessage" : "ErrorMessage"] = ok
+                ? "Đã xác nhận email. Bạn có thể đặt sân ngay."
+                : "Link xác nhận không đúng hoặc đã hết hạn. Hãy đăng nhập và gửi lại email xác nhận ở Hồ sơ cá nhân.";
+            return RedirectToAction("Index", "Home");
+        }
+
         // ===== Quên mật khẩu: gửi link đặt lại qua email (token của ASP.NET Identity, hiệu lực 2 giờ) =====
         [HttpGet]
         public IActionResult ForgotPassword() => View(new ForgotPasswordViewModel());
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting(EmailFormRateLimit)]
         public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model,
             [FromServices] DACN.Services.IAppEmailSender emailSender)
         {

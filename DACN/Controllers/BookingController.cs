@@ -389,15 +389,11 @@ namespace DACN.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ConfirmPayment(int bookingId, [FromServices] IPaymentService payments)
         {
-            var before = await Membership.GetStatusAsync(_unitOfWork.Context, CurrentUserId, DateTime.UtcNow);
+            // Không báo lên hạng ở đây: tiền chỉ tính vào hạng khi đơn Hoàn thành (Membership.NotifyTierUpAsync)
             var result = await payments.PayWithWalletAsync(bookingId, CurrentUserId);
             if (result.Success)
             {
-                // Lần thanh toán này đủ để lên hạng: báo cho khách biết ưu đãi mới
-                var after = await Membership.GetStatusAsync(_unitOfWork.Context, CurrentUserId, DateTime.UtcNow);
-                TempData["SuccessMessage"] = after.Tier > before.Tier
-                    ? $"{result.Message} 🎉 Chúc mừng bạn đã lên hạng {after.Label}: được giảm {after.DiscountPercent}% tiền sân từ lần đặt sau."
-                    : result.Message;
+                TempData["SuccessMessage"] = result.Message;
                 return RedirectToAction(nameof(Confirmation), new { bookingId });
             }
             TempData["ErrorMessage"] = result.Message;
@@ -486,12 +482,13 @@ namespace DACN.Controllers
                 .GroupBy(x => x.BookingId)
                 .ToDictionary(g => g.Key, g => g.First().Id);
 
-            var today = DateOnly.FromDateTime(VnTime.Today);
+            // Theo giờ kết thúc chứ không theo ngày: đơn sáng nay đã chơi xong thì không còn là "Sắp tới"
+            var now = VnTime.Now;
 
             var filteredBookings = filter?.ToLower() switch
             {
-                "upcoming" => allBookings.Where(b => b.BookingDate >= today && b.Status != Models.Enums.BookingStatus.Cancelled).ToList(),
-                "completed" => allBookings.Where(b => (b.BookingDate < today || b.Status == Models.Enums.BookingStatus.Completed) && b.Status != Models.Enums.BookingStatus.Cancelled).ToList(),
+                "upcoming" => allBookings.Where(b => DACN.Services.BookingRules.IsUpcoming(b, now)).OrderBy(b => b.BookingDate).ThenBy(b => b.StartTime).ToList(),
+                "completed" => allBookings.Where(b => DACN.Services.BookingRules.IsFinished(b, now)).ToList(),
                 "unpaid" => allBookings.Where(b => b.PaymentStatus == Models.Enums.PaymentStatus.Unpaid && b.Status != Models.Enums.BookingStatus.Cancelled).ToList(),
                 "cancelled" => allBookings.Where(b => b.Status == Models.Enums.BookingStatus.Cancelled).ToList(),
                 _ => allBookings
@@ -499,8 +496,8 @@ namespace DACN.Controllers
 
             ViewBag.ActiveFilter = filter?.ToLower() ?? "all";
             ViewBag.TotalCount = allBookings.Count;
-            ViewBag.UpcomingCount = allBookings.Count(b => b.BookingDate >= today && b.Status != Models.Enums.BookingStatus.Cancelled);
-            ViewBag.CompletedCount = allBookings.Count(b => (b.BookingDate < today || b.Status == Models.Enums.BookingStatus.Completed) && b.Status != Models.Enums.BookingStatus.Cancelled);
+            ViewBag.UpcomingCount = allBookings.Count(b => DACN.Services.BookingRules.IsUpcoming(b, now));
+            ViewBag.CompletedCount = allBookings.Count(b => DACN.Services.BookingRules.IsFinished(b, now));
             ViewBag.UnpaidCount = allBookings.Count(b => b.PaymentStatus == Models.Enums.PaymentStatus.Unpaid && b.Status != Models.Enums.BookingStatus.Cancelled);
             ViewBag.CancelledCount = allBookings.Count(b => b.Status == Models.Enums.BookingStatus.Cancelled);
 

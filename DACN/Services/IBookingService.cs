@@ -18,9 +18,9 @@ namespace DACN.Services
 
         /// <summary>
         /// Chủ sân đặt sân nhanh tại quầy (đơn được xác nhận ngay, có thể đã/chưa thu tiền).
-        /// Dùng chung cơ chế chống trùng lịch với khách đặt online.
+        /// Dùng chung cơ chế chống trùng lịch với khách đặt online. Giá riêng khác giá niêm yết thì phải có <paramref name="priceReason"/>.
         /// </summary>
-        Task<BookingResult> CreateCounterBookingAsync(BookingDto dto, decimal? totalAmountOverride, bool isPaid, string? actorId = null);
+        Task<BookingResult> CreateCounterBookingAsync(BookingDto dto, decimal? totalAmountOverride, bool isPaid, string? actorId = null, string? priceReason = null);
 
         /// <summary>
         /// Khách đặt nhiều sân con của cùng 1 cụm sân trong 1 lần (tất cả hoặc không đơn nào).
@@ -29,7 +29,7 @@ namespace DACN.Services
         Task<BookingResult> CreateGroupBookingAsync(List<BookingDto> items);
 
         /// <summary>Chủ sân đặt tại quầy nhiều sân con cùng lúc (giá riêng, nếu có, tính cho mỗi sân).</summary>
-        Task<BookingResult> CreateCounterGroupBookingAsync(List<BookingDto> items, decimal? pricePerCourtOverride, bool isPaid, string? actorId = null);
+        Task<BookingResult> CreateCounterGroupBookingAsync(List<BookingDto> items, decimal? pricePerCourtOverride, bool isPaid, string? actorId = null, string? priceReason = null);
 
         /// <summary>
         /// Lấy ma trận khung giờ còn trống / đã đặt của 1 sân con trong ngày được chọn (dành cho Customer).

@@ -18,11 +18,13 @@ namespace DACN.Controllers
         private const int PageSize = 10;
         private readonly IBankService _bank;
         private readonly IVnPayService _vnPay;
+        private readonly IWithdrawalService _withdrawals;
 
-        public WalletController(IBankService bank, IVnPayService vnPay)
+        public WalletController(IBankService bank, IVnPayService vnPay, IWithdrawalService withdrawals)
         {
             _bank = bank;
             _vnPay = vnPay;
+            _withdrawals = withdrawals;
         }
 
         private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
@@ -44,9 +46,45 @@ namespace DACN.Controllers
             var statement = await _bank.GetStatementAsync(account.Id, page, PageSize);
             ViewBag.ReturnUrl = LocalOrNull(Url, Request.Query["returnUrl"]);
             ViewBag.VnPayEnabled = _vnPay.IsConfigured;
-            ViewBag.VnPayExpireMinutes = _vnPay.ExpireMinutes;
+            ViewBag.Withdrawals = await _withdrawals.GetForUserAsync(CurrentUserId, 5);
             ViewBag.VnPayTopUps = _vnPay.IsConfigured ? await _vnPay.GetRecentTopUpsAsync(CurrentUserId, 5) : new List<DACN.Models.VnPayTopUp>();
             return View(statement);
+        }
+
+        // POST /Wallet/Withdraw → gửi yêu cầu rút tiền, tiền được giữ ngay
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Withdraw(long? amount, string? bankName, string? bankAccountNo, string? bankAccountName)
+        {
+            var result = await _withdrawals.RequestAsync(CurrentUserId, amount ?? 0, bankName, bankAccountNo, bankAccountName);
+            TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+            return RedirectToAction(nameof(Index));
+        }
+
+        // POST /Wallet/CancelWithdraw → tự hủy yêu cầu đang chờ, tiền về lại ví
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CancelWithdraw(long id)
+        {
+            var result = await _withdrawals.CancelAsync(id, CurrentUserId);
+            TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+            return RedirectToAction(nameof(Index));
+        }
+
+        /// <summary>
+        /// Hạn trả tiền VNPay khi nạp từ trang thanh toán của một đơn đang giữ chỗ: sớm hơn lúc hết giữ chỗ 1 phút để khách còn kịp
+        /// quay về bấm thanh toán. null: không phải nạp cho đơn nào, dùng hạn mặc định của cổng.
+        /// </summary>
+        private async Task<DateTime?> CheckoutDeadlineAsync(string? returnUrl, IBookingService bookings)
+        {
+            if (returnUrl == null || !returnUrl.StartsWith("/Booking/Checkout", StringComparison.OrdinalIgnoreCase)) return null;
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(returnUrl.Contains('?') ? returnUrl[returnUrl.IndexOf('?')..] : "");
+            if (!query.TryGetValue("bookingId", out var value) || !int.TryParse(value, out var bookingId)) return null;
+            var booking = await bookings.GetBookingByIdAsync(bookingId);
+            if (booking == null || booking.CustomerId != CurrentUserId
+                || booking.Status != Models.Enums.BookingStatus.Pending || booking.PaymentStatus != Models.Enums.PaymentStatus.Unpaid) return null;
+            var now = DateTime.UtcNow;
+            return now.AddSeconds(BookingRules.HoldRemainingSeconds(booking, now)).AddMinutes(-1);
         }
 
         // POST /Wallet/Deposit (nạp giả lập)
@@ -83,7 +121,7 @@ namespace DACN.Controllers
         // POST /Wallet/VnPayCreate → chuyển khách sang trang thanh toán VNPay
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> VnPayCreate(long? amount, string? returnUrl)
+        public async Task<IActionResult> VnPayCreate(long? amount, string? returnUrl, [FromServices] IBookingService bookings)
         {
             returnUrl = LocalOrNull(Url, returnUrl);
             if (!_vnPay.IsConfigured)
@@ -98,7 +136,8 @@ namespace DACN.Controllers
             }
             try
             {
-                var paymentUrl = await _vnPay.CreateTopUpUrlAsync(CurrentUserId, amount.Value, ClientIp(), VnPayCallbackUrl(), returnUrl);
+                var paymentUrl = await _vnPay.CreateTopUpUrlAsync(CurrentUserId, amount.Value, ClientIp(), VnPayCallbackUrl(), returnUrl,
+                    await CheckoutDeadlineAsync(returnUrl, bookings));
                 return Redirect(paymentUrl);
             }
             catch (BankException ex)

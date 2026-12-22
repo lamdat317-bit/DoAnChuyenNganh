@@ -31,6 +31,7 @@ namespace DACN.Data
         public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
         public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
         public DbSet<VnPayTopUp> VnPayTopUps => Set<VnPayTopUp>();
+        public DbSet<WalletWithdrawal> WalletWithdrawals => Set<WalletWithdrawal>();
         public DbSet<CourtMaintenance> CourtMaintenances => Set<CourtMaintenance>();
         public DbSet<CourtLink> CourtLinks => Set<CourtLink>();
         public DbSet<FacilityStaff> FacilityStaffs => Set<FacilityStaff>();
@@ -264,8 +265,8 @@ namespace DACN.Data
 
             builder.Entity<BankTransaction>(entity =>
             {
-                // Mỗi đơn chỉ thanh toán 1 lần và hoàn tiền 1 lần
-                entity.HasIndex(t => new { t.BookingId, t.Type }).IsUnique().HasFilter("[BookingId] IS NOT NULL");
+                // Mỗi đơn chỉ thanh toán 1 lần (Type 2) và hoàn tiền 1 lần (Type 3); hoàn chênh lệch chuyển sân (Type 4) thì không giới hạn
+                entity.HasIndex(t => new { t.BookingId, t.Type }).IsUnique().HasFilter("[BookingId] IS NOT NULL AND [Type] IN (2, 3)");
                 entity.HasIndex(t => new { t.FromAccountId, t.CreatedAt });
                 entity.HasIndex(t => new { t.ToAccountId, t.CreatedAt });
                 entity.HasOne(t => t.FromAccount).WithMany().HasForeignKey(t => t.FromAccountId).OnDelete(DeleteBehavior.Restrict);
@@ -286,6 +287,17 @@ namespace DACN.Data
                 entity.HasOne(t => t.User).WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(t => t.BankTransaction).WithMany().HasForeignKey(t => t.BankTransactionId).OnDelete(DeleteBehavior.Restrict);
                 entity.ToTable(t => t.HasCheckConstraint("CK_VnPayTopUps_Amount_Positive", "[Amount] > 0"));
+            });
+
+            // Yêu cầu rút tiền: mỗi người chỉ có 1 yêu cầu đang chờ (Status 1)
+            builder.Entity<WalletWithdrawal>(entity =>
+            {
+                entity.HasIndex(w => w.UserId).IsUnique().HasFilter("[Status] = 1").HasDatabaseName("IX_WalletWithdrawals_OnePending");
+                entity.HasIndex(w => new { w.Status, w.CreatedAt });
+                entity.HasOne(w => w.User).WithMany().HasForeignKey(w => w.UserId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(w => w.HoldTransaction).WithMany().HasForeignKey(w => w.HoldTransactionId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(w => w.ReturnTransaction).WithMany().HasForeignKey(w => w.ReturnTransactionId).OnDelete(DeleteBehavior.Restrict);
+                entity.ToTable(t => t.HasCheckConstraint("CK_WalletWithdrawals_Amount_Positive", "[Amount] > 0"));
             });
 
             builder.Entity<RecentlyViewedFacility>(entity =>

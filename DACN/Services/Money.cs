@@ -26,7 +26,18 @@ namespace DACN.Services
             BankTransactionType.Deposit => ("Nạp tiền", "success", "bi-box-arrow-in-down"),
             BankTransactionType.Payment => ("Thanh toán", "info", "bi-credit-card"),
             BankTransactionType.Refund => ("Hoàn tiền", "warning", "bi-arrow-counterclockwise"),
+            BankTransactionType.PriceAdjustment => ("Hoàn chênh lệch", "warning", "bi-arrow-left-right"),
+            BankTransactionType.Withdrawal => ("Rút tiền", "neutral", "bi-box-arrow-up"),
+            BankTransactionType.WithdrawalReturn => ("Trả lại tiền rút", "neutral", "bi-arrow-return-left"),
             _ => (type.ToString(), "neutral", "bi-dot")
+        };
+
+        public static (string Label, string Tone) WithdrawalBadge(WithdrawalStatus status) => status switch
+        {
+            WithdrawalStatus.Pending => ("Chờ chuyển khoản", "warning"),
+            WithdrawalStatus.Paid => ("Đã chuyển khoản", "success"),
+            WithdrawalStatus.Rejected => ("Bị từ chối", "danger"),
+            _ => ("Đã hủy", "neutral")
         };
 
         public static string OwnerTypeLabel(BankOwnerType type) => type switch

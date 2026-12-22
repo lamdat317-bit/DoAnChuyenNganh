@@ -31,8 +31,9 @@ namespace DACN.Services
     public interface ICourtOperationsService
     {
         /// <summary>
-        /// Chuyển 1 đơn còn hiệu lực sang sân con khác CÙNG cụm sân, giữ nguyên ngày giờ, tiền và mã vé.
+        /// Chuyển 1 đơn còn hiệu lực sang sân con khác CÙNG cụm sân, giữ nguyên ngày giờ và mã vé.
         /// Sân đích phải đang hoạt động, không có đơn khác và không bảo trì trong khung giờ đó.
+        /// Sân đích đắt hơn thì khách không phải bù; rẻ hơn thì khách được trả lại phần chênh lệch.
         /// </summary>
         Task<BookingResult> TransferBookingAsync(int bookingId, int targetCourtId, string? reason = null, string? actorId = null);
 
@@ -56,7 +57,7 @@ namespace DACN.Services
 
         /// <summary>
         /// Tạo lịch bảo trì cho sân con. Nếu <paramref name="autoTransfer"/> = true, các đơn bị trùng được tự động
-        /// chuyển sang sân con khác còn trống; đơn không tìm được sân trống được trả về để chủ sân xử lý.
+        /// chuyển sang sân con khác CÙNG LOẠI còn trống; đơn không tìm được sân được trả về để chủ sân xử lý.
         /// </summary>
         Task<MaintenanceResult> AddMaintenanceAsync(int courtId, DateTime startAt, DateTime endAt, string? reason, bool autoTransfer, string? userId);
 
@@ -70,12 +71,14 @@ namespace DACN.Services
         public const int MaxMaintenanceDays = 90;
 
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IBankService _bank;
         private readonly INotificationService _notifications;
         private readonly ILogger<CourtOperationsService> _logger;
 
-        public CourtOperationsService(IUnitOfWork unitOfWork, INotificationService notifications, ILogger<CourtOperationsService> logger)
+        public CourtOperationsService(IUnitOfWork unitOfWork, IBankService bank, INotificationService notifications, ILogger<CourtOperationsService> logger)
         {
             _unitOfWork = unitOfWork;
+            _bank = bank;
             _notifications = notifications;
             _logger = logger;
         }
@@ -103,7 +106,7 @@ namespace DACN.Services
             if (booking.CourtId == targetCourtId)
                 return BookingResult.Failure($"Đơn #BK-{bookingId} đang ở {booking.Court.Name} rồi.");
 
-            var target = await _unitOfWork.Courts.Query().FirstOrDefaultAsync(c => c.Id == targetCourtId);
+            var target = await _unitOfWork.Courts.Query().Include(c => c.TimeSlots).FirstOrDefaultAsync(c => c.Id == targetCourtId);
             if (target == null || target.FacilityId != booking.Court.FacilityId)
                 return BookingResult.Failure("Chỉ chuyển được sang sân con khác trong cùng cụm sân.");
             if (!target.IsActive)
@@ -112,8 +115,10 @@ namespace DACN.Services
             var oldCourt = booking.Court;
             var when = $"{booking.BookingDate:dd/MM/yyyy} {BookingRules.Hm(booking.StartTime)}–{BookingRules.Hm(booking.EndTime)}";
 
-            // Quy tắc giá khi chuyển sân: giữ nguyên số tiền khách đã trả / đã chốt. Chuyển sân là quyết định của chủ sân
-            // (sân hỏng, bảo trì, xếp lại lịch) nên khách không phải trả thêm, cũng không phát sinh hoàn tiền chênh lệch.
+            // Quy tắc giá khi chuyển sân: chuyển sân là quyết định của chủ sân (sân hỏng, bảo trì, xếp lại lịch) nên
+            // sân mới đắt hơn thì khách không trả thêm, sân mới rẻ hơn thì khách được trả lại phần chênh lệch.
+            decimal difference = 0;
+            BankTransaction? differenceTxn = null;
             var matchPlayers = new List<(int PostId, string Title, string UserId)>();
             await using var transaction = await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable);
             try
@@ -141,6 +146,25 @@ namespace DACN.Services
                 booking.CourtId = target.Id;
                 booking.TransferNote = note.Length > 300 ? note[..300] : note;
 
+                var services = await _unitOfWork.Context.BookingServiceDetails.Where(d => d.BookingId == booking.Id).SumAsync(d => d.SubTotal);
+                var targetListed = BookingRules.CalculatePrice(target.TimeSlots, booking.StartTime, booking.EndTime);
+                difference = BookingRules.TransferPriceDifference(booking.TotalAmount - services, targetListed, booking.MemberTier);
+                if (difference > 0)
+                {
+                    booking.TotalAmount -= difference;
+                    booking.ListedAmount = targetListed;
+                    booking.DiscountAmount = booking.MemberTier is { } tier ? MembershipPolicy.DiscountFor(tier, targetListed!.Value) : 0;
+
+                    var payment = await _unitOfWork.Context.BankTransactions.AsNoTracking()
+                        .FirstOrDefaultAsync(t => t.BookingId == booking.Id && t.Type == BankTransactionType.Payment);
+                    if (payment != null)
+                    {
+                        differenceTxn = await _bank.TransferAsync(payment.ToAccountId, payment.FromAccountId!.Value, Money.ToVnd(difference),
+                            BankTransactionType.PriceAdjustment, booking.Id, $"Hoàn chênh lệch đơn #BK-{booking.Id} chuyển sang {target.Name}");
+                    }
+                }
+                bool cashReturned = difference > 0 && differenceTxn == null && booking.PaymentStatus == PaymentStatus.Paid;
+
                 // Kèo ghép đội tạo từ đơn này: cập nhật tên sân, và báo cho người đã được nhận / đang chờ duyệt
                 var posts = await _unitOfWork.Context.MatchPosts.Include(p => p.JoinRequests).Where(p => p.BookingId == booking.Id).ToListAsync();
                 foreach (var p in posts)
@@ -153,9 +177,25 @@ namespace DACN.Services
                 }
 
                 await BookingAudit.AddAsync(_unitOfWork.Context, booking.Id, actorId, BookingLogAction.CourtTransferred,
-                    $"{oldCourt.Name} → {target.Name}" + (string.IsNullOrWhiteSpace(reason) ? "" : $" · {reason.Trim()}"));
+                    $"{oldCourt.Name} → {target.Name}" + (string.IsNullOrWhiteSpace(reason) ? "" : $" · {reason.Trim()}")
+                    + (difference == 0 ? ""
+                        : differenceTxn != null ? $" · Hoàn chênh lệch {difference:N0}đ vào ví (GD #{differenceTxn.Id})"
+                        : cashReturned ? $" · Trả lại khách {difference:N0}đ tiền mặt"
+                        : $" · Giảm tiền đơn {difference:N0}đ"),
+                    amount: cashReturned ? -difference : null);
                 await _unitOfWork.CompleteAsync();
                 await transaction.CommitAsync();
+            }
+            catch (InsufficientFundsException ex)
+            {
+                // Không chuyển rồi nợ tiền khách: chưa hoàn được phần chênh lệch thì giữ nguyên đơn ở sân cũ
+                _unitOfWork.Context.ChangeTracker.Clear();
+                return BookingResult.Failure($"{target.Name} rẻ hơn nên phải hoàn khách {ex.Required:N0}đ, nhưng ví Chủ sân chỉ còn {ex.Balance:N0}đ. Hãy nạp ví rồi chuyển lại.");
+            }
+            catch (BankException ex)
+            {
+                _unitOfWork.Context.ChangeTracker.Clear();
+                return BookingResult.Failure(ex.Message);
             }
             catch (Exception ex) when (IsConcurrencyConflict(ex))
             {
@@ -166,6 +206,10 @@ namespace DACN.Services
 
             _logger.LogInformation("Chuyển đơn {BookingId}: sân {From} → {To}", bookingId, oldCourt.Id, target.Id);
 
+            var moneyText = difference == 0 ? "số tiền giữ nguyên"
+                : differenceTxn != null ? $"phần chênh lệch {difference:N0}đ đã hoàn vào ví"
+                : booking.PaymentStatus == PaymentStatus.Paid ? $"sân trả lại {difference:N0}đ tiền chênh lệch"
+                : $"tiền đơn giảm {difference:N0}đ, còn {booking.TotalAmount:N0}đ";
             if (!booking.IsCounterBooking)
             {
                 try
@@ -174,12 +218,27 @@ namespace DACN.Services
                         $"Đơn #BK-{booking.Id} được chuyển sang {target.Name}",
                         $"{oldCourt.Facility?.Name} · {when}: chủ sân đã chuyển bạn từ {oldCourt.Name} sang {target.Name}"
                         + (string.IsNullOrWhiteSpace(reason) ? "" : $" ({reason.Trim()})")
-                        + ". Giờ chơi, số tiền và mã vé giữ nguyên.",
+                        + $". Giờ chơi và mã vé giữ nguyên, {moneyText}.",
                         $"/Booking/Confirmation?bookingId={booking.Id}", "bi-arrow-left-right", "blue", sendEmail: true);
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Không gửi được thông báo chuyển sân cho đơn {BookingId}", bookingId);
+                }
+            }
+
+            // Tiền chênh lệch lấy từ ví Chủ sân: người chuyển là Quản lý sân thì Chủ sân phải biết
+            if (differenceTxn != null && oldCourt.Facility != null && oldCourt.Facility.OwnerId != actorId)
+            {
+                try
+                {
+                    await _notifications.NotifyUserAsync(oldCourt.Facility.OwnerId, $"Hoàn chênh lệch {difference:N0}đ cho đơn #BK-{booking.Id}",
+                        $"{oldCourt.Facility.Name} · {when}: đơn chuyển từ {oldCourt.Name} sang {target.Name} rẻ hơn. Tiền được trừ từ ví của bạn (GD #{differenceTxn.Id}).",
+                        $"/Owner/Facility/Bookings?facilityId={target.FacilityId}&q={booking.Id}", "bi-arrow-left-right", "amber");
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Không báo được cho Chủ sân khoản hoàn chênh lệch đơn {BookingId}", bookingId);
                 }
             }
 
@@ -190,7 +249,10 @@ namespace DACN.Services
                     $"/Teamwork/Detail/{player.PostId}", "bi-arrow-left-right", "blue", sendEmail: true);
             }
 
-            return BookingResult.Success(booking, $"Đã chuyển đơn #BK-{booking.Id} từ {oldCourt.Name} sang {target.Name} ({when}).");
+            return BookingResult.Success(booking, $"Đã chuyển đơn #BK-{booking.Id} từ {oldCourt.Name} sang {target.Name} ({when})."
+                + (difference == 0 ? "" : differenceTxn != null ? $" Đã hoàn chênh lệch {difference:N0}đ vào ví khách."
+                    : booking.PaymentStatus == PaymentStatus.Paid ? $" Sân mới rẻ hơn: hãy trả lại khách {difference:N0}đ tiền mặt."
+                    : $" Tiền đơn giảm còn {booking.TotalAmount:N0}đ."));
         }
 
         public async Task<List<Court>> GetFreeCourtsAsync(int facilityId, Booking booking)
@@ -341,7 +403,9 @@ namespace DACN.Services
                     continue;
                 }
 
-                var free = await GetFreeCourtsAsync(court.FacilityId, b);
+                // Chỉ tự chuyển sang sân cùng loại: đội đặt sân 7 người không chơi được trên sân 5 người dù sân đó đang trống
+                var free = (await GetFreeCourtsAsync(court.FacilityId, b))
+                    .Where(c => CourtTypes.Same(c.CourtType, b.Court?.CourtType));
                 BookingResult? result = null;
                 foreach (var target in free)
                 {
@@ -357,9 +421,9 @@ namespace DACN.Services
             }
 
             var msg = $"Đã tạo lịch bảo trì {court.Name}: {BookingRules.MaintenanceText(maintenance)}.";
-            if (moved > 0) msg += $" Đã tự động chuyển {moved} đơn sang sân trống ({string.Join(", ", movedLines)}).";
+            if (moved > 0) msg += $" Đã tự động chuyển {moved} đơn sang sân cùng loại còn trống ({string.Join(", ", movedLines)}).";
             if (unresolved.Count > 0)
-                msg += $" Còn {unresolved.Count} đơn trùng giờ bảo trì ({string.Join(", ", unresolved.Select(u => $"#BK-{u.Id}"))}) — hãy chuyển sân hoặc hủy các đơn này ở Bảng lịch.";
+                msg += $" Còn {unresolved.Count} đơn trùng giờ bảo trì ({string.Join(", ", unresolved.Select(u => $"#BK-{u.Id}"))}): hãy chuyển sân hoặc hủy các đơn này ở Bảng lịch.";
 
             return new MaintenanceResult(true, msg, moved, unresolved);
         }

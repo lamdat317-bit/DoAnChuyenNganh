@@ -167,6 +167,10 @@
                                 {
                                     <div class="small fw-normal text-success text-nowrap" title="Ưu đãi hạng thành viên của khách, đã trừ vào tiền sân">−@bk.DiscountAmount.ToString("N0")đ hạng @DACN.Services.MembershipPolicy.Label(memberTier)</div>
                                 }
+                                @if (bk.PriceReason != null)
+                                {
+                                    <div class="small fw-normal text-muted" title="@bk.PriceReason">Niêm yết @((bk.ListedAmount ?? 0).ToString("N0"))đ</div>
+                                }
                             </td>
                             <td>
                                 <div class="d-flex flex-column align-items-start gap-1">
@@ -224,6 +228,12 @@
                                                         <input type="hidden" name="bookingId" value="@bk.Id" />
                                                         <button type="submit" class="dropdown-item"><i class="bi bi-person-x"></i>Khách không đến</button>
                                                     </form>
+                                                </li>
+                                            }
+                                            @if (isOwner && DACN.Services.BookingRules.GetComplaintRefundBlockReason(bk, DACN.Services.VnTime.Now) == null)
+                                            {
+                                                <li>
+                                                    <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#complaintModal" data-id="@bk.Id" data-amount="@bk.TotalAmount.ToString("0")"><i class="bi bi-arrow-counterclockwise"></i>Hoàn tiền khiếu nại</button>
                                                 </li>
                                             }
                                             @if (DACN.Services.BookingRules.GetUndoNoShowBlockReason(bk) == null)
@@ -324,6 +334,34 @@
     </div>
 </div>
 
+@if (isOwner)
+{
+    <div class="modal fade" id="complaintModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form asp-action="RefundComplaint" method="post">
+                    <input type="hidden" name="bookingId" id="complaintId" />
+                    <div class="modal-header">
+                        <h5 class="modal-title">Hoàn tiền khiếu nại đơn <span id="complaintCode" class="text-success"></span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <label class="form-label" for="complaintAmount">Số tiền hoàn (đ)</label>
+                        <input type="number" name="amount" id="complaintAmount" class="form-control" min="1000" step="1000" required />
+                        <label class="form-label mt-3" for="complaintReason">Lý do</label>
+                        <input type="text" name="reason" id="complaintReason" class="form-control" minlength="@DACN.Services.PaymentService.ComplaintReasonMinLength" maxlength="200" required placeholder="VD: Sân hỏng đèn 30 phút cuối" />
+                        <div class="form-text">Mỗi đơn chỉ hoàn một lần. Đơn trả bằng ví được hoàn ngay từ ví của bạn; đơn trả tiền mặt thì bạn tự đưa tiền cho khách.</div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Đóng</button>
+                        <button type="submit" class="btn btn-primary">Hoàn tiền</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+}
+
 <div class="modal fade" id="historyModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
@@ -352,7 +390,7 @@
                     <div class="small text-danger mt-1 d-none" id="transferNone">Không còn sân con nào trống cùng khung giờ.</div>
                     <label class="form-label mt-3" for="transferReason">Lý do <span class="text-muted fw-normal">(không bắt buộc)</span></label>
                     <input type="text" name="reason" id="transferReason" class="form-control" maxlength="150" placeholder="VD: Sân 5A đang sửa đèn" />
-                    <div class="small text-muted mt-2">Giữ nguyên giờ chơi, số tiền và mã vé. Khách được báo qua thông báo / email.</div>
+                    <div class="small text-muted mt-2">Giữ nguyên giờ chơi và mã vé. Sân mới đắt hơn thì khách không trả thêm, rẻ hơn thì khách được hoàn chênh lệch.</div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
@@ -386,6 +424,15 @@
                     none.classList.toggle('d-none', list.length > 0);
                 })
                 .catch(function () { select.innerHTML = ''; none.classList.remove('d-none'); });
+        });
+        document.getElementById('complaintModal')?.addEventListener('show.bs.modal', function (e) {
+            const d = e.relatedTarget.dataset, amount = document.getElementById('complaintAmount');
+            document.getElementById('complaintId').value = d.id;
+            document.getElementById('complaintCode').textContent = '#BK-' + d.id;
+            document.getElementById('complaintReason').value = '';
+            amount.max = d.amount;
+            amount.value = '';
+            amount.placeholder = 'Tối đa ' + Number(d.amount).toLocaleString('vi-VN');
         });
         document.getElementById('cancelBookingModal').addEventListener('show.bs.modal', function (e) {
             document.getElementById('cancelBookingId').value = e.relatedTarget.dataset.id;

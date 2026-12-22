@@ -34,6 +34,10 @@ namespace DACN.Models
         [StringLength(500)]
         public string? Note { get; set; }
 
+        /// <summary>Số tiền mặt nhân viên thu trong thao tác này (chỉ có ở <see cref="BookingLogAction.CashCollected"/>), dùng để đối soát.</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal? Amount { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 }

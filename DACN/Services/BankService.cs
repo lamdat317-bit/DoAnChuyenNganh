@@ -111,8 +111,17 @@ namespace DACN.Services
             if (sys != null) return sys;
             sys = new BankAccount { AccountNo = SystemAccountNo, OwnerType = BankOwnerType.System, OwnerId = null, Balance = 0 };
             _db.BankAccounts.Add(sys);
-            await _db.SaveChangesAsync();
-            return sys;
+            try
+            {
+                await _db.SaveChangesAsync();
+                return sys;
+            }
+            catch (DbUpdateException)
+            {
+                // Request khác vừa tạo xong tài khoản hệ thống: dùng tài khoản đó
+                _db.Entry(sys).State = EntityState.Detached;
+                return await _db.BankAccounts.FirstAsync(a => a.OwnerType == BankOwnerType.System);
+            }
         }
 
         public async Task<int> BackfillAccountsAsync()
@@ -160,8 +169,9 @@ namespace DACN.Services
             BankTransaction? txn = null;
             try
             {
-                // Idempotent: mỗi đơn chỉ 1 giao dịch mỗi loại (DB còn chặn thêm bằng UNIQUE(BookingId, Type))
-                if (bookingId.HasValue && await _db.BankTransactions.AnyAsync(t => t.BookingId == bookingId && t.Type == type))
+                // Mỗi đơn chỉ thanh toán 1 lần và hoàn tiền 1 lần (DB còn chặn thêm bằng UNIQUE(BookingId, Type) cho 2 loại này).
+                // Hoàn chênh lệch khi chuyển sân không giới hạn: một đơn có thể bị chuyển sân nhiều lần.
+                if (bookingId.HasValue && type is BankTransactionType.Payment or BankTransactionType.Refund && await _db.BankTransactions.AnyAsync(t => t.BookingId == bookingId && t.Type == type))
                     throw new BankException(type == BankTransactionType.Payment
                         ? $"Đơn #BK-{bookingId} đã được thanh toán trước đó."
                         : $"Đơn #BK-{bookingId} đã được hoàn tiền trước đó.");

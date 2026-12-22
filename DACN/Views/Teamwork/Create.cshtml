@@ -238,7 +238,19 @@
                 }
             }
 
-            radios.forEach(r => r.addEventListener('change', () => apply(true)));
+            // Kèo gắn với đơn đặt sân: đổi số người thì tính lại tiền mỗi người từ tiền đơn (làm tròn lên hàng nghìn)
+            const bookingTotal = @Html.Raw(ViewBag.BookingTotal is decimal bt ? ((long)bt).ToString() : "0");
+            function splitCost() {
+                const c = parseInt(current.value, 10) || 0, t = parseInt(total.value, 10) || 0;
+                const players = mode() === 'opponent' ? c * 2 : t;
+                if (!bookingTotal || players < 1) return;
+                document.getElementById('CostPerPerson').value = Math.ceil(bookingTotal / players / 1000) * 1000;
+                document.getElementById('CostSharingNote').value = 'Tổng tiền sân ' + bookingTotal.toLocaleString('vi-VN') + ' đ chia đều ' + players + ' người';
+            }
+            total.addEventListener('input', splitCost);
+            current.addEventListener('input', () => { if (mode() === 'opponent') splitCost(); });
+
+            radios.forEach(r => r.addEventListener('change', () => { apply(true); splitCost(); }));
             apply(false);
         })();
     </script>

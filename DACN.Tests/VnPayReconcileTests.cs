@@ -187,7 +187,7 @@ public class VnPayReconcileTests
         var created = DateTime.UtcNow.AddMinutes(-minutesAgo);
         var topUp = new VnPayTopUp
         {
-            UserId = id, Amount = Amount, CreatedAt = created,
+            UserId = id, Amount = Amount, CreatedAt = created, ExpiresAt = created.AddMinutes(15),
             TxnRef = VnTime.FromUtc(created).ToString("yyMMddHHmmss") + Random.Shared.Next(1_000_000).ToString("D6")
         };
         db.VnPayTopUps.Add(topUp);

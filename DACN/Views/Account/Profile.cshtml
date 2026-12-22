@@ -29,6 +29,14 @@
         </div>
     </div>
 
+    @if (!u.EmailConfirmed)
+    {
+        <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span><i class="bi bi-envelope-exclamation me-1"></i>Email <strong>@u.Email</strong> chưa được xác nhận nên bạn chưa đặt sân được.</span>
+            <form asp-action="ResendConfirmation" method="post" class="m-0"><button type="submit" class="btn btn-primary btn-sm">Gửi lại email xác nhận</button></form>
+        </div>
+    }
+
     <ul class="nav nav-tabs-clean mb-4" role="tablist">
         <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-overview" type="button" role="tab">Tổng quan</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-info" type="button" role="tab" id="tab-info-btn">Thông tin cá nhân</button></li>

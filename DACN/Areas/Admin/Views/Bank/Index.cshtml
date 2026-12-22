@@ -3,9 +3,10 @@
 @model DACN.Areas.Admin.Controllers.AdminBankViewModel
 @{
     ViewData["Title"] = "Sổ cái giao dịch ví";
-    // Tổng tiền đang nằm trong hệ thống phải đúng bằng tổng đã nạp (tiền chỉ chuyển qua lại giữa các ví)
+    // Tổng số dư phải đúng bằng tổng đã nạp (tiền chỉ chuyển qua lại giữa các ví). Tiền rút đã chuyển khoản vẫn nằm trong
+    // sổ của tài khoản hệ thống, nên số dư tài khoản hệ thống phải bằng tiền rút đang giữ + tiền rút đã chuyển.
     var totalHeld = Model.System.Balance + Model.TotalUserBalance + Model.TotalOwnerBalance;
-    bool balanced = totalHeld == Model.TotalDeposits;
+    bool balanced = totalHeld == Model.TotalDeposits && Model.System.Balance == Model.PendingWithdrawals + Model.PaidWithdrawals;
 }
 
 <div class="page-header">
@@ -19,7 +20,7 @@
 
 <div class="container">
     <div class="row g-3 mb-4">
-        <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble green"><i class="bi bi-bank"></i></span><div><div class="label">Tài khoản hệ thống</div><div class="value">@Money.Vnd(Model.System.Balance)</div><div class="small text-muted font-monospace">@Model.System.AccountNo</div></div></div></div>
+        <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble green"><i class="bi bi-bank"></i></span><div><div class="label">Tài khoản hệ thống</div><div class="value">@Money.Vnd(Model.System.Balance)</div><div class="small text-muted">Giữ chờ rút @Money.Vnd(Model.PendingWithdrawals) · đã chuyển khoản @Money.Vnd(Model.PaidWithdrawals)</div></div></div></div>
         <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble blue"><i class="bi bi-people"></i></span><div><div class="label">Ví khách hàng</div><div class="value">@Money.Vnd(Model.TotalUserBalance)</div><div class="small text-muted">@Model.AccountCount tài khoản</div></div></div></div>
         <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble amber"><i class="bi bi-buildings"></i></span><div><div class="label">Ví chủ sân</div><div class="value">@Money.Vnd(Model.TotalOwnerBalance)</div><div class="small text-muted">Tiền khách đã thanh toán</div></div></div></div>
         <div class="col-6 col-lg-3"><div class="card stat-card"><span class="icon-bubble @(balanced ? "green" : "red")"><i class="bi @(balanced ? "bi-check2-circle" : "bi-exclamation-triangle")"></i></span><div><div class="label">Đối soát</div><div class="value fs-6">@(balanced ? "Khớp" : "LỆCH")</div><div class="small text-muted">Tổng số dư @Money.Vnd(totalHeld) / tổng nạp @Money.Vnd(Model.TotalDeposits)</div></div></div></div>
@@ -33,6 +34,8 @@
                     <div class="summary-row"><span class="k"><span class="badge-soft success"><i class="bi bi-box-arrow-in-down"></i> Nạp tiền</span></span><span class="v">@Money.Vnd(Model.TotalDeposits)</span></div>
                     <div class="summary-row"><span class="k"><span class="badge-soft info"><i class="bi bi-credit-card"></i> Thanh toán</span></span><span class="v">@Money.Vnd(Model.TotalPayments)</span></div>
                     <div class="summary-row"><span class="k"><span class="badge-soft warning"><i class="bi bi-arrow-counterclockwise"></i> Hoàn tiền</span></span><span class="v">@Money.Vnd(Model.TotalRefunds)</span></div>
+                    <div class="summary-row"><span class="k"><span class="badge-soft neutral"><i class="bi bi-box-arrow-up"></i> Đã rút</span></span><span class="v">@Money.Vnd(Model.PaidWithdrawals)</span></div>
+                    <a asp-action="Withdrawals" class="btn btn-light btn-sm w-100 mt-2"><i class="bi bi-box-arrow-up me-1"></i>Yêu cầu rút tiền@(Model.PendingWithdrawalCount > 0 ? $" ({Model.PendingWithdrawalCount} đang chờ)" : "")</a>
                 </div>
             </div>
         </div>

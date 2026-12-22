@@ -23,8 +23,10 @@
             .Where(c => c.IsActive && c.Id != b.CourtId)
             .Where(c => !BookingsOf(c.Id).Concat(SharedBookingsOf(c.Id)).Any(x => x.Id != b.Id && x.StartTime < b.EndTime && b.StartTime < x.EndTime))
             .Where(c => DACN.Services.BookingRules.FindMaintenance(MaintOf(c.Id), Model.SelectedDate, b.StartTime, b.EndTime) == null)
-            .OrderBy(c => c.Name)
-            .Select(c => new { id = c.Id, name = c.Name }));
+            .OrderByDescending(c => SameType(c, b)).ThenBy(c => c.Name)
+            .Select(c => new { id = c.Id, name = $"{c.Name} · {c.CourtType}" + (SameType(c, b) ? "" : " (khác loại)") }));
+    bool SameType(DACN.Models.Court c, DACN.Models.Booking b) =>
+        DACN.Services.CourtTypes.Same(c.CourtType, Model.Facility.Courts.FirstOrDefault(x => x.Id == b.CourtId)?.CourtType);
     var isOwner = User.IsInRole(DACN.Services.AppRoles.Owner);
     var currentUserId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
     // Lý do không hủy được đơn ở đây (rỗng = hủy được): đơn của chính mình hủy theo chính sách của khách ở Lịch đặt của tôi
@@ -228,7 +230,7 @@
                         <button type="submit" class="btn btn-primary btn-sm text-nowrap">Chuyển sân</button>
                     </div>
                     <input type="text" name="reason" class="form-control form-control-sm mt-2" maxlength="150" placeholder="Lý do (không bắt buộc), VD: sân 5A hỏng đèn" />
-                    <div class="small text-muted mt-1">Giữ nguyên giờ, số tiền và mã vé; khách được báo qua thông báo / email.</div>
+                    <div class="small text-muted mt-1">Giữ nguyên giờ và mã vé. Sân mới đắt hơn thì khách không trả thêm, rẻ hơn thì khách được hoàn chênh lệch.</div>
                 </form>
                 <div class="small text-muted mt-3" id="bdCancelBlock" style="display:none;"><i class="bi bi-lock me-1"></i><span id="bdCancelBlockText"></span></div>
                 <div class="small text-muted mt-3" id="tfNone" style="display:none;"><i class="bi bi-info-circle me-1"></i>Không còn sân con nào trống cùng khung giờ để chuyển.</div>
@@ -321,6 +323,7 @@
                     <div class="mb-3">
                         <label class="form-label" for="qbAmount">Giá riêng mỗi sân (đ)</label>
                         <input type="number" name="totalAmount" id="qbAmount" class="form-control" step="1000" min="0" placeholder="Để trống = tính theo bảng giá" />
+                        <input type="text" name="priceReason" id="qbPriceReason" class="form-control mt-2" maxlength="200" placeholder="Lý do nếu thu khác bảng giá, VD: khách quen giảm 20%" />
                     </div>
                     <div class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" name="isPaid" value="true" id="qbIsPaid" checked />

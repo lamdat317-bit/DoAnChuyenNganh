@@ -64,6 +64,18 @@ namespace DACN.Models
         [Display(Name = "Lý do gỡ")]
         public string? DeleteReason { get; set; }
 
+        // ===== Quản lý sân đề nghị gỡ, Chủ sân quyết định =====
+
+        /// <summary>Thời điểm Quản lý sân đề nghị gỡ (UTC). Null = không có đề nghị đang chờ. Đánh giá vẫn hiển thị trong lúc chờ.</summary>
+        public DateTime? RemovalRequestedAt { get; set; }
+
+        [StringLength(450)]
+        public string? RemovalRequestedById { get; set; }
+
+        [StringLength(Services.ReviewRules.DeleteReasonMaxLength)]
+        [Display(Name = "Lý do đề nghị gỡ")]
+        public string? RemovalRequestReason { get; set; }
+
         [NotMapped]
         public bool IsDeleted => DeletedAt != null;
     }

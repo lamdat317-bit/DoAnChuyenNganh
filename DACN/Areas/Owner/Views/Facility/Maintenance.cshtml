@@ -80,7 +80,7 @@
                                 <label class="form-check-label" for="mAuto">Tự động chuyển các đơn bị trùng sang sân con khác còn trống</label>
                             </div>
                             <button type="submit" class="btn btn-primary w-100"><i class="bi bi-tools me-1"></i>Lưu lịch bảo trì</button>
-                            <div class="small text-muted mt-2">Khách có đơn bị chuyển sân sẽ nhận thông báo. Đơn không tìm được sân trống sẽ hiện ở mục bên cạnh để bạn xử lý.</div>
+                            <div class="small text-muted mt-2">Khách có đơn bị chuyển sân sẽ nhận thông báo. Đơn chỉ được tự chuyển sang sân cùng loại; đơn không có sân cùng loại còn trống sẽ hiện ở mục bên cạnh để bạn xử lý.</div>
                         </form>
                     }
                 </div>
@@ -112,7 +112,7 @@
                                         <select name="targetCourtId" class="form-select form-select-sm" aria-label="Sân chuyển tới">
                                             @foreach (var c in free)
                                             {
-                                                <option value="@c.Id">@c.Name</option>
+                                                <option value="@c.Id">@c.Name · @c.CourtType@(DACN.Services.CourtTypes.Same(c.CourtType, b.Court?.CourtType) ? "" : " (khác loại)")</option>
                                             }
                                         </select>
                                         <button type="submit" class="btn btn-primary btn-sm text-nowrap"><i class="bi bi-arrow-left-right me-1"></i>Chuyển</button>

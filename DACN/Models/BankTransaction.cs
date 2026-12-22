@@ -7,7 +7,8 @@ namespace DACN.Models
 {
     /// <summary>
     /// Một giao dịch chuyển tiền giữa 2 tài khoản ảo (nạp tiền thì không có tài khoản nguồn).
-    /// UNIQUE(BookingId, Type): mỗi đơn chỉ thanh toán 1 lần và hoàn tiền 1 lần.
+    /// UNIQUE(BookingId, Type) cho loại thanh toán và hoàn tiền: mỗi đơn chỉ thanh toán 1 lần và hoàn tiền 1 lần.
+    /// Hoàn chênh lệch khi chuyển sân (PriceAdjustment) có thể xảy ra nhiều lần trên cùng đơn.
     /// </summary>
     [Table("BankTransactions")]
     public class BankTransaction

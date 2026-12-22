@@ -27,6 +27,12 @@ namespace DACN.Services
     public interface IPaymentService
     {
         /// <summary>
+        /// Chủ sân hoàn một phần hoặc toàn bộ tiền cho đơn đã chơi xong vì sân có lỗi (hỏng đèn, mưa ngập, giao sân trễ).
+        /// Đơn vẫn là Hoàn thành; đơn trả bằng ví thì tiền về ví khách ngay, đơn tiền mặt thì ghi nhận Chủ sân đã trả tay.
+        /// </summary>
+        Task<PaymentResult> RefundComplaintAsync(int bookingId, string ownerUserId, long amount, string? reason);
+
+        /// <summary>
         /// Trừ ví khách, cộng ví chủ sân, chuyển đơn (cả nhóm nếu đặt nhiều sân) sang ĐÃ THANH TOÁN trong 1 transaction.
         /// Bấm 2 lần / mở 2 tab cùng lúc vẫn chỉ trừ tiền 1 lần: dòng đơn bị khóa và mỗi đơn chỉ có 1 giao dịch thanh toán.
         /// </summary>

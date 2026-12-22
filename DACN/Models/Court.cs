@@ -25,6 +25,15 @@ namespace DACN.Models
         [Display(Name = "Tên sân con")]
         public string Name { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Loại sân ("Sân 5 người", "Sân 7 người", "Tiêu chuẩn", "VIP"...). Khi sân bảo trì, đơn chỉ được tự chuyển
+        /// sang sân cùng loại (xem <see cref="Services.CourtTypes"/>).
+        /// </summary>
+        [Required(ErrorMessage = "Loại sân không được để trống")]
+        [StringLength(50, ErrorMessage = "Loại sân không vượt quá 50 ký tự")]
+        [Display(Name = "Loại sân")]
+        public string CourtType { get; set; } = Services.CourtTypes.Default;
+
         [Display(Name = "Trạng thái hoạt động")]
         public bool IsActive { get; set; } = true;
 

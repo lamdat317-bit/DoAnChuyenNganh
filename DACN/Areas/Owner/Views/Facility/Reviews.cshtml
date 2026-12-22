@@ -18,7 +18,7 @@
             <div>
                 <span class="eyebrow">Kênh chủ sân</span>
                 <h1>Đánh giá của khách</h1>
-                <p class="sub">Đọc nhận xét và phản hồi khách hàng. Phản hồi sẽ hiển thị công khai trên trang cụm sân. Đánh giá spam / phản cảm có thể gỡ khỏi trang cụm sân.</p>
+                <p class="sub">Đọc nhận xét và phản hồi khách hàng. Phản hồi sẽ hiển thị công khai trên trang cụm sân. @(canRestore ? "Gỡ đánh giá phải ghi lý do, lý do được gửi cho khách." : "Muốn gỡ đánh giá spam / phản cảm, hãy gửi đề nghị để Chủ sân quyết định.")</p>
             </div>
             <form method="get" asp-action="Reviews">
                 @if (tab == "removed")
@@ -141,6 +141,32 @@
                                 {
                                     <div class="owner-reply mb-2"><strong class="text-success"><i class="bi bi-reply me-1"></i>Bạn đã phản hồi:</strong> @r.OwnerReply</div>
                                 }
+                                @if (r.RemovalRequestedAt != null)
+                                {
+                                    <div class="alert alert-warning small py-2 mb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <span><i class="bi bi-flag me-1"></i>@(r.RemovalRequestedById != null && removerNames.TryGetValue(r.RemovalRequestedById, out var asker) ? asker : "Quản lý sân") đề nghị gỡ: @r.RemovalRequestReason</span>
+                                        @if (canRestore)
+                                        {
+                                            <span class="d-flex gap-2">
+                                                <form asp-action="DeleteReview" method="post" class="m-0" onsubmit="return confirm('Gỡ đánh giá này? Khách sẽ nhận được lý do.');">
+                                                    <input type="hidden" name="reviewId" value="@r.Id" />
+                                                    <input type="hidden" name="facilityId" value="@selected" />
+                                                    <input type="hidden" name="reason" value="@r.RemovalRequestReason" />
+                                                    <button type="submit" class="btn btn-danger btn-sm">Đồng ý gỡ</button>
+                                                </form>
+                                                <form asp-action="RejectReviewRemoval" method="post" class="m-0">
+                                                    <input type="hidden" name="reviewId" value="@r.Id" />
+                                                    <input type="hidden" name="facilityId" value="@selected" />
+                                                    <button type="submit" class="btn btn-light btn-sm">Giữ lại</button>
+                                                </form>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">Đang chờ Chủ sân</span>
+                                        }
+                                    </div>
+                                }
                                 <div class="d-flex flex-wrap gap-3">
                                     <details>
                                         <summary class="small fw-semibold text-success" style="cursor:pointer">@(string.IsNullOrWhiteSpace(r.OwnerReply) ? "Phản hồi" : "Sửa phản hồi")</summary>
@@ -151,15 +177,18 @@
                                             <button type="submit" class="btn btn-primary btn-sm">Gửi phản hồi</button>
                                         </form>
                                     </details>
-                                    <details>
-                                        <summary class="small fw-semibold text-danger" style="cursor:pointer"><i class="bi bi-trash me-1"></i>Gỡ đánh giá</summary>
-                                        <form asp-action="DeleteReview" method="post" class="mt-2" onsubmit="return confirm('Gỡ đánh giá này khỏi trang cụm sân? Khách sẽ không đánh giá lại được đơn này.');">
-                                            <input type="hidden" name="reviewId" value="@r.Id" />
-                                            <input type="hidden" name="facilityId" value="@selected" />
-                                            <input type="text" name="reason" class="form-control form-control-sm mb-2" maxlength="@DACN.Services.ReviewRules.DeleteReasonMaxLength" placeholder="Lý do (không bắt buộc), vd: ngôn từ phản cảm, spam" />
-                                            <button type="submit" class="btn btn-danger btn-sm"><i class="bi bi-trash me-1"></i>Gỡ đánh giá</button>
-                                        </form>
-                                    </details>
+                                    @if (r.RemovalRequestedAt == null)
+                                    {
+                                        <details>
+                                            <summary class="small fw-semibold text-danger" style="cursor:pointer"><i class="bi bi-trash me-1"></i>@(canRestore ? "Gỡ đánh giá" : "Đề nghị gỡ")</summary>
+                                            <form asp-action="@(canRestore ? "DeleteReview" : "RequestReviewRemoval")" method="post" class="mt-2">
+                                                <input type="hidden" name="reviewId" value="@r.Id" />
+                                                <input type="hidden" name="facilityId" value="@selected" />
+                                                <input type="text" name="reason" class="form-control form-control-sm mb-2" required minlength="@DACN.Services.ReviewRules.DeleteReasonMinLength" maxlength="@DACN.Services.ReviewRules.DeleteReasonMaxLength" placeholder="Lý do, vd: ngôn từ phản cảm, spam" />
+                                                <button type="submit" class="btn btn-danger btn-sm">@(canRestore ? "Gỡ đánh giá" : "Gửi đề nghị")</button>
+                                            </form>
+                                        </details>
+                                    }
                                 </div>
                             </div>
                         </div>

@@ -86,6 +86,7 @@ builder.Services.AddScoped<IMessageService, MessageService>();
 // Ngân hàng ảo: ví người dùng, chuyển tiền có khóa dòng + transaction
 builder.Services.AddScoped<IBankService, BankService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddScoped<IWithdrawalService, WithdrawalService>();
 builder.Services.AddMemoryCache(); // lịch sử hội thoại / tạm dừng gọi Gemini của trợ lý chat
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -142,9 +143,21 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(AiChatController.RateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = AiChatController.MaxQuestionsPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    // Đăng nhập và các form gửi email (đăng ký, quên mật khẩu, gửi lại email xác nhận): đếm theo IP và từng form.
+    // Khóa 5 lần sai của Identity chỉ bảo vệ từng tài khoản, không chặn được một máy thử lần lượt nhiều tài khoản.
+    static RateLimitPartition<string> ByIp(HttpContext http, int permits, TimeSpan window) => RateLimitPartition.GetFixedWindowLimiter(
+        $"{http.Connection.RemoteIpAddress}|{http.Request.Path.Value?.ToLowerInvariant()}",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = window });
+    options.AddPolicy(AccountController.LoginRateLimit, http => ByIp(http, 10, TimeSpan.FromMinutes(1)));
+    options.AddPolicy(AccountController.EmailFormRateLimit, http => ByIp(http, 5, TimeSpan.FromMinutes(10)));
     options.OnRejected = async (context, token) =>
-        await context.HttpContext.Response.WriteAsJsonAsync(
-            new { reply = "⏳ Bạn hỏi hơi nhanh, vui lòng chờ khoảng một phút rồi hỏi tiếp nhé." }, token);
+    {
+        // Khung chat nhận JSON; các form còn lại để trống nội dung cho UseStatusCodePages hiện trang 429
+        var policy = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
+        if (policy == AiChatController.RateLimitPolicy)
+            await context.HttpContext.Response.WriteAsJsonAsync(
+                new { reply = "⏳ Bạn hỏi hơi nhanh, vui lòng chờ khoảng một phút rồi hỏi tiếp nhé." }, token);
+    };
 });
 
 var app = builder.Build();
@@ -238,7 +251,13 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         var logger = services.GetRequiredService<ILogger<Program>>();
-        logger.LogWarning(ex, "Chưa thể kết nối Database để Seed. Vui lòng chạy migrations trước.");
+        // Chạy thật mà CSDL chưa sẵn sàng hoặc migration lỗi: dừng hẳn để người vận hành thấy ngay, không phục vụ trang lỗi cho khách
+        if (!app.Environment.IsDevelopment())
+        {
+            logger.LogCritical(ex, "Không kết nối hoặc cập nhật được cơ sở dữ liệu, ứng dụng dừng khởi động.");
+            throw;
+        }
+        logger.LogError(ex, "Chưa kết nối hoặc cập nhật được cơ sở dữ liệu. Các trang cần dữ liệu sẽ báo lỗi cho tới khi sửa xong.");
     }
 }
 

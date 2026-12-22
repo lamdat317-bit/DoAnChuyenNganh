@@ -1,0 +1,77 @@
+@using DACN.Services
+@model DACN.Models.ViewModels.CashReportViewModel
+@{
+    ViewData["Title"] = "Tiền mặt trong ngày";
+}
+
+<div class="page-header">
+    <div class="container">
+        <span class="eyebrow">Kênh chủ sân</span>
+        <h1>Tiền mặt trong ngày</h1>
+        <p class="sub">Số tiền mỗi nhân viên đã bấm thu tại quầy, để đối chiếu với số tiền họ nộp cuối ca.</p>
+        <partial name="_ManageNav" />
+    </div>
+</div>
+
+<div class="container">
+    <form method="get" asp-action="Cash" class="filter-bar mb-4">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4"><label class="form-label small" for="cashDate">Ngày thu</label>
+                <input type="date" id="cashDate" name="date" class="form-control" value="@Model.Date.ToString("yyyy-MM-dd")" /></div>
+            <div class="col-md-5"><label class="form-label small" for="cashFacility">Cụm sân</label>
+                <select id="cashFacility" name="facilityId" class="form-select">
+                    <option value="">Tất cả</option>
+                    @foreach (var f in Model.Facilities)
+                    {
+                        <option value="@f.Id" selected="@(f.Id == Model.SelectedFacilityId)">@f.Name</option>
+                    }
+                </select></div>
+            <div class="col-md-3"><button type="submit" class="btn btn-primary w-100"><i class="bi bi-funnel me-1"></i>Xem</button></div>
+        </div>
+    </form>
+
+    @if (Model.Entries.Count == 0)
+    {
+        <div class="panel empty-state"><span class="icon-bubble lg slate"><i class="bi bi-cash-stack"></i></span><p class="mb-0">Không có khoản tiền mặt nào trong ngày @Model.Date.ToString("dd/MM/yyyy").</p></div>
+    }
+    else
+    {
+        <div class="panel overflow-hidden mb-4">
+            <div class="panel-header"><h5 class="panel-title"><i class="bi bi-people"></i> Tổng theo nhân viên</h5></div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead><tr><th>Nhân viên</th><th class="text-end">Số lần</th><th class="text-end">Phải nộp</th></tr></thead>
+                    <tbody>
+                        @foreach (var (name, count, total) in Model.ByStaff)
+                        {
+                            <tr><td>@name</td><td class="text-end">@count</td><td class="text-end fw-bold">@Money.Vnd(total)</td></tr>
+                        }
+                        <tr class="fw-bold"><td>Tổng cộng</td><td class="text-end">@Model.Entries.Count</td><td class="text-end">@Money.Vnd(Model.Total)</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="panel overflow-hidden">
+            <div class="panel-header"><h5 class="panel-title"><i class="bi bi-list-ul"></i> Từng khoản</h5></div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0 small">
+                    <thead><tr><th>Giờ</th><th>Đơn</th><th>Sân</th><th>Nhân viên</th><th class="text-end">Niêm yết</th><th class="text-end">Tiền mặt</th><th>Ghi chú</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in Model.Entries)
+                        {
+                            <tr>
+                                <td>@VnTime.FromUtc(e.CreatedAt).ToString("HH:mm")</td>
+                                <td><a asp-action="Bookings" asp-route-q="@e.BookingId">#BK-@e.BookingId</a></td>
+                                <td>@e.Booking?.Court?.Name<div class="text-muted">@e.Booking?.Court?.Facility?.Name</div></td>
+                                <td>@e.ActorName</td>
+                                <td class="text-end">@(e.Booking?.ListedAmount is { } listed ? Money.Vnd(listed) : "")</td>
+                                <td class="text-end fw-bold">@Money.Vnd(e.Amount ?? 0)</td>
+                                <td>@(e.Amount < 0 ? "Trả lại chênh lệch chuyển sân" : e.Booking?.PriceReason)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>

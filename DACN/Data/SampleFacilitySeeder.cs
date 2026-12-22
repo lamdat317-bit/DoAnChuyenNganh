@@ -190,7 +190,7 @@ namespace DACN.Data
                 var courts = new List<Court>();
                 foreach (var cs in spec.Courts)
                 {
-                    var court = new Court { FacilityId = facility.Id, Name = cs.Name, IsActive = true };
+                    var court = new Court { FacilityId = facility.Id, Name = cs.Name, CourtType = DACN.Services.CourtTypes.FromName(cs.Name, spec.Sport == "Bóng đá"), IsActive = true };
                     context.Courts.Add(court);
                     courts.Add(court);
                 }

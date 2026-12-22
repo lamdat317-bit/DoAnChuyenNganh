@@ -15,6 +15,8 @@
                 _ => Model.PaymentNote ?? "Khung giờ đã được mở lại cho người khác."
             })
         : Model.NoShowAt != null ? ("amber", "bi-person-x", "Sân ghi nhận bạn không đến", "Nếu có nhầm lẫn, vui lòng liên hệ chủ sân.")
+        : Model.Status == BookingStatus.Completed && Model.PaymentStatus == PaymentStatus.Refunded
+            ? ("green", "bi-arrow-counterclockwise", "Chủ sân đã hoàn tiền cho bạn", $"{Model.RefundNote}")
         : isPaid || Model.Status == BookingStatus.Completed ? ("green", "bi-check-lg", "Đặt sân thành công!", "Xuất trình vé này tại quầy để nhận sân.")
         : Model.Status == BookingStatus.Confirmed ? ("green", "bi-check-lg", "Đã giữ chỗ", "Thanh toán tại quầy khi đến sân.")
         : canPayOnline ? ("amber", "bi-hourglass-split", "Đơn đang chờ thanh toán", "Hoàn tất thanh toán để giữ chỗ.")

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using DACN.Data;
 using DACN.Models;
 using DACN.Models.Enums;
@@ -18,6 +19,11 @@ namespace DACN.Areas.Admin.Controllers
         public long TotalDeposits { get; set; }
         public long TotalPayments { get; set; }
         public long TotalRefunds { get; set; }
+        /// <summary>Tiền đang giữ cho các yêu cầu rút chờ xử lý (nằm ở tài khoản hệ thống).</summary>
+        public long PendingWithdrawals { get; set; }
+        public int PendingWithdrawalCount { get; set; }
+        /// <summary>Tiền đã chuyển khoản ra ngoài cho các yêu cầu rút.</summary>
+        public long PaidWithdrawals { get; set; }
         public List<BankTransaction> Transactions { get; set; } = new();
         public int TransactionCount { get; set; }
         public int Page { get; set; }
@@ -34,11 +40,40 @@ namespace DACN.Areas.Admin.Controllers
         private const int PageSize = 20;
         private readonly ApplicationDbContext _db;
         private readonly IBankService _bank;
+        private readonly IWithdrawalService _withdrawals;
 
-        public BankController(ApplicationDbContext db, IBankService bank)
+        public BankController(ApplicationDbContext db, IBankService bank, IWithdrawalService withdrawals)
         {
             _db = db;
             _bank = bank;
+            _withdrawals = withdrawals;
+        }
+
+        private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+        // GET /Admin/Bank/Withdrawals: các yêu cầu rút tiền chờ chuyển khoản và 30 yêu cầu xử lý gần nhất
+        public async Task<IActionResult> Withdrawals()
+        {
+            ViewBag.Processed = await _withdrawals.GetProcessedAsync(30);
+            return View(await _withdrawals.GetPendingAsync());
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> MarkWithdrawalPaid(long id, string? note)
+        {
+            var result = await _withdrawals.MarkPaidAsync(id, UserId, note);
+            TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+            return RedirectToAction(nameof(Withdrawals));
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RejectWithdrawal(long id, string? reason)
+        {
+            var result = await _withdrawals.RejectAsync(id, UserId, reason);
+            TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+            return RedirectToAction(nameof(Withdrawals));
         }
 
         // GET /Admin/Bank?type=Payment&q=9704...&page=2
@@ -58,7 +93,10 @@ namespace DACN.Areas.Admin.Controllers
             var all = _db.BankTransactions.AsNoTracking();
             vm.TotalDeposits = await all.Where(t => t.Type == BankTransactionType.Deposit).SumAsync(t => (long?)t.Amount) ?? 0;
             vm.TotalPayments = await all.Where(t => t.Type == BankTransactionType.Payment).SumAsync(t => (long?)t.Amount) ?? 0;
-            vm.TotalRefunds = await all.Where(t => t.Type == BankTransactionType.Refund).SumAsync(t => (long?)t.Amount) ?? 0;
+            vm.TotalRefunds = await all.Where(t => t.Type == BankTransactionType.Refund || t.Type == BankTransactionType.PriceAdjustment).SumAsync(t => (long?)t.Amount) ?? 0;
+            vm.PaidWithdrawals = await _db.WalletWithdrawals.Where(w => w.Status == WithdrawalStatus.Paid).SumAsync(w => (long?)w.Amount) ?? 0;
+            vm.PendingWithdrawals = await _db.WalletWithdrawals.Where(w => w.Status == WithdrawalStatus.Pending).SumAsync(w => (long?)w.Amount) ?? 0;
+            vm.PendingWithdrawalCount = await _db.WalletWithdrawals.CountAsync(w => w.Status == WithdrawalStatus.Pending);
 
             var query = all;
             if (type.HasValue) query = query.Where(t => t.Type == type.Value);

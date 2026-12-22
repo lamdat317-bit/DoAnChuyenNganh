@@ -97,7 +97,18 @@ namespace DACN.Models
         [Display(Name = "Giảm giá thành viên")]
         public decimal DiscountAmount { get; set; }
 
-        // ===== Hoàn tiền khi hủy đơn đã thanh toán =====
+        // ===== Giá tại quầy =====
+        /// <summary>Tiền sân theo bảng giá tại lúc đặt, trước giảm giá (null: đơn cũ, hoặc khung giờ chưa có bảng giá).</summary>
+        [Column(TypeName = "decimal(18,2)")]
+        [Display(Name = "Tiền sân niêm yết")]
+        public decimal? ListedAmount { get; set; }
+
+        /// <summary>Lý do nhân viên thu khác giá niêm yết khi đặt tại quầy.</summary>
+        [StringLength(200)]
+        [Display(Name = "Lý do giá riêng")]
+        public string? PriceReason { get; set; }
+
+        // ===== Hoàn tiền khi hủy đơn đã thanh toán, hoặc Chủ sân hoàn theo khiếu nại sau khi chơi =====
         [Display(Name = "Số tiền hoàn")]
         [Column(TypeName = "decimal(18,2)")]
         public decimal? RefundAmount { get; set; }

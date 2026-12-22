@@ -300,9 +300,9 @@ namespace DACN.Data
             await context.SaveChangesAsync();
 
             // 4. Tạo Sân con (Courts)
-            var c1 = new Court { FacilityId = f1.Id, Name = "Sân 5A (Cỏ nhân tạo)", IsActive = true };
-            var c2 = new Court { FacilityId = f1.Id, Name = "Sân 5B (Cỏ nhân tạo)", IsActive = true };
-            var c3 = new Court { FacilityId = f1.Id, Name = "Sân 7A (Sân lớn)", IsActive = true };
+            var c1 = new Court { FacilityId = f1.Id, Name = "Sân 5A (Cỏ nhân tạo)", CourtType = "Sân 5 người", IsActive = true };
+            var c2 = new Court { FacilityId = f1.Id, Name = "Sân 5B (Cỏ nhân tạo)", CourtType = "Sân 5 người", IsActive = true };
+            var c3 = new Court { FacilityId = f1.Id, Name = "Sân 7A (Sân lớn)", CourtType = "Sân 7 người", IsActive = true };
 
             var c4 = new Court { FacilityId = f2.Id, Name = "Sân Pickleball Pro 01", IsActive = true };
             var c5 = new Court { FacilityId = f2.Id, Name = "Sân Pickleball Pro 02", IsActive = true };

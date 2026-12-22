@@ -63,6 +63,11 @@ namespace DACN.Models
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+        /// <summary>
+        /// Hạn thanh toán trên trang VNPay (UTC). Nạp từ trang thanh toán đơn thì hạn này ngắn hơn thời gian giữ chỗ còn lại của đơn.
+        /// </summary>
+        public DateTime ExpiresAt { get; set; }
+
         /// <summary>Lúc nhận kết quả từ VNPay (hoặc lúc chuyển sang Hết hạn).</summary>
         public DateTime? CompletedAt { get; set; }
 

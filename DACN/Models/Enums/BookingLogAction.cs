@@ -15,6 +15,7 @@ namespace DACN.Models.Enums
         CancelledByStaff = 11,    // Chủ sân / Quản lý sân hủy
         Refunded = 12,            // Hoàn tiền cho khách
         Reopened = 13,            // Mở lại đơn đã hủy
-        NoShowUndone = 14         // Bỏ ghi nhận khách không đến
+        NoShowUndone = 14,        // Bỏ ghi nhận khách không đến
+        ComplaintRefunded = 15    // Chủ sân hoàn tiền theo khiếu nại sau khi chơi
     }
 }
