@@ -37,6 +37,8 @@ namespace DACN.Services
             WithdrawalStatus.Pending => ("Chờ chuyển khoản", "warning"),
             WithdrawalStatus.Paid => ("Đã chuyển khoản", "success"),
             WithdrawalStatus.Rejected => ("Bị từ chối", "danger"),
+            WithdrawalStatus.Processing => ("Đang chuyển khoản", "info"),
+            WithdrawalStatus.Failed => ("Chuyển thất bại", "danger"),
             _ => ("Đã hủy", "neutral")
         };
 

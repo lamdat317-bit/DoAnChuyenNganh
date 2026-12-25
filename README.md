@@ -20,7 +20,7 @@
 - Xem ma trận giờ trống theo ngày, đặt sân kèm dịch vụ có số lượng (nước, áo pitch…); chỉ nhận đúng các ô giờ trên lịch và ô chưa bắt đầu; đơn được giữ chỗ 15 phút chờ thanh toán, tới giờ chơi thì không thanh toán online được nữa (trả tại quầy). Phải **xác nhận email** mới đặt online được; bỏ 5 lượt giữ chỗ trong 24 giờ thì tạm không đặt online được
 - *Sân ghép* (vd sân 7 người ghép từ 2 sân 5 người): một sân có đơn hoặc bảo trì thì sân dùng chung mặt sân tự khóa cùng giờ
 - Thanh toán bằng **ví ngân hàng ảo** (bấm 1 lần, trừ tiền đúng 1 lần dù bấm trùng); **nạp tiền vào ví qua cổng VNPay** (môi trường sandbox: thẻ test, không mất tiền thật); vé điện tử có mã QR để check-in tại sân
-- **Rút tiền** từ ví về tài khoản ngân hàng (50.000đ đến 50.000.000đ, mỗi người một yêu cầu đang chờ): tiền bị trừ khỏi ví ngay khi gửi, Chủ sân tự chuyển khoản rồi xác nhận; bị từ chối hoặc tự hủy thì tiền về lại ví
+- **Rút tiền** từ ví về tài khoản ngân hàng (50.000đ đến 50.000.000đ, mỗi người một yêu cầu chưa xong): tiền bị trừ khỏi ví ngay khi gửi. Hệ thống **tự chuyển khoản qua cổng chi**, không cần ai duyệt, và tự xác nhận khi cổng báo tiền đã tới; chuyển thất bại thì tiền về lại ví. Cổng chi hiện là bản **mô phỏng**, không có tiền thật được chuyển
 - **Hạng thành viên** theo tổng tiền đã trả cho các đơn đặt online trong **12 tháng gần nhất** (trừ phần được hoàn; đơn tại quầy không tính). **Chỉ tính đơn đã kết thúc** (Hoàn thành, hoặc phần tiền không được hoàn của đơn Đã hủy): đơn đã trả tiền nhưng chưa tới giờ chơi chưa được cộng, để không ai trả trước nhiều đơn lấy hạng rồi hủy lấy lại tiền. Giảm giá tự trừ vào **tiền sân** khi đặt (không giảm tiền dịch vụ), hiện trước ở trang đặt sân, trên trang thanh toán, vé và danh sách đơn của chủ sân:
 
   | Hạng | Chi tiêu 12 tháng | Ưu đãi |
@@ -54,7 +54,7 @@
 - Không đặt online ở sân của mình (tiền sẽ chuyển vào chính ví mình): dùng *Đặt tại quầy* trong Bảng lịch
 - Giao / bỏ giao Quản lý sân cho từng cụm sân (trang *Quản lý sân*)
 - Nhắn tin nội bộ với từng Quản lý sân (trang *Tin nhắn*, hoặc bấm biểu tượng 💬 cạnh tên quản lý trên thẻ cụm sân); tạo tài khoản Quản lý sân mới ngay tại khung chat, người mới tự hiện trong danh sách
-- Trang *Hệ thống*: tổng quan, quản lý người dùng (cấp tài khoản Quản lý sân, đổi vai trò, khóa tài khoản; hệ thống chỉ có một Chủ sân nên không cấp thêm vai trò này), *Duyệt cụm sân* (duyệt cụm sân mới, duyệt yêu cầu xóa, bật / tắt hiển thị), *Yêu cầu rút tiền* (xác nhận đã chuyển khoản hoặc từ chối), sao kê ví ảo
+- Trang *Hệ thống*: tổng quan, quản lý người dùng (cấp tài khoản Quản lý sân, đổi vai trò, khóa tài khoản; hệ thống chỉ có một Chủ sân nên không cấp thêm vai trò này), *Duyệt cụm sân* (duyệt cụm sân mới, duyệt yêu cầu xóa, bật / tắt hiển thị), *Yêu cầu rút tiền* (theo dõi các lệnh rút; khi tắt cổng chi thì xác nhận đã chuyển khoản hoặc từ chối), sao kê ví ảo
 - Tiền khách thanh toán vào ví của Chủ sân sở hữu cụm sân. Hủy đơn mà ví này không đủ tiền hoàn thì khoản hoàn nằm chờ ở trang *Hoàn tiền* cho tới khi Chủ sân nạp thêm
 
 ## Yêu cầu
@@ -92,7 +92,7 @@ Database cũ được tự chuyển sang email mới khi chạy, giữ nguyên m
 
 ## Các phần giả lập
 
-- **Ví ngân hàng ảo:** mỗi tài khoản có một số tài khoản 12 số. Nạp tiền (10.000đ đến 50.000.000đ mỗi lần) qua **cổng VNPay sandbox** khi đã cấu hình (xem *Cấu hình tùy chọn*); chưa cấu hình thì nạp giả lập, không kết nối ngân hàng. Rút tiền: hệ thống chỉ giữ và trừ tiền trong ví, việc chuyển khoản do Chủ sân làm bên ngoài.
+- **Ví ngân hàng ảo:** mỗi tài khoản có một số tài khoản 12 số. Nạp tiền (10.000đ đến 50.000.000đ mỗi lần) qua **cổng VNPay sandbox** khi đã cấu hình (xem *Cấu hình tùy chọn*); chưa cấu hình thì nạp giả lập, không kết nối ngân hàng. Rút tiền: hệ thống giữ tiền trong ví rồi chuyển qua cổng chi mô phỏng (xem *Cấu hình tùy chọn*); tắt cổng chi thì Chủ sân tự chuyển khoản bên ngoài.
 - **Email:** thông báo qua email xếp vào hàng đợi và gửi ở nền, nên máy chủ mail chậm hoặc hỏng không làm treo trang. Mọi email (kể cả gửi lỗi) đều được ghi vào bảng `EmailMessages` trong database; không có trang xem trên web. Khi chưa cấu hình SMTP thì email chỉ được ghi lại, và ở Development link đặt lại mật khẩu và link xác nhận email hiện thẳng trên màn hình. Production không có SMTP thì tài khoản mới được xác nhận luôn.
 
 ## Cấu hình tùy chọn
@@ -125,6 +125,11 @@ Database cũ được tự chuyển sang email mới khi chạy, giữ nguyên m
   - Trên trang *Internet Banking*, lần nạp đang chờ có nút **Thanh toán tiếp** (mở lại đúng giao dịch cũ khi còn hạn) và **Kiểm tra kết quả**.
   - Đã cấu hình VNPay thì chỉ nạp được qua VNPay (không còn nạp giả lập). Muốn quay về nạp giả lập, xóa `VnPay:TmnCode` / `VnPay:HashSecret` khỏi user-secrets.
   - Trên máy chủ dùng biến môi trường `VnPay__TmnCode`, `VnPay__HashSecret`. Khi ký hợp đồng chạy thật với VNPay thì đổi `VnPay:PaymentUrl` và `VnPay:QueryUrl` (trong `appsettings.json`) sang địa chỉ cổng thật.
+- **Tự chuyển khoản khi rút tiền (mục `Payout`):** bật sẵn ở `appsettings.Development.json`, tắt ở `appsettings.json`.
+  - `Enabled: true`: mọi yêu cầu rút được tự chuyển ngay, không có bước duyệt. `SimulatedDelaySeconds`: số giây cổng mô phỏng chờ trước khi báo kết quả. `Enabled: false`: quay về cách cũ, Chủ sân tự chuyển khoản rồi xác nhận.
+  - Demo trường hợp thất bại: nhập số tài khoản nhận kết thúc bằng `0000`, cổng mô phỏng báo tài khoản không tồn tại và tiền về lại ví.
+  - Cách hoạt động: yêu cầu rút vào thẳng *Đang chuyển khoản* kèm một mã lệnh cố định → job nền `PayoutWorker` (5 giây một lượt) hỏi cổng chi theo mã đó, cổng chưa có lệnh thì mới gửi → cổng báo thành công thì xác nhận, báo thất bại thì trả tiền về ví, không rõ kết quả thì giữ nguyên và hỏi tiếp. Nhờ vậy app tắt giữa chừng hoặc mất mạng cũng không chuyển hai lần, không vừa chuyển vừa trả về ví.
+  - Nối cổng thật (payOS, ZaloPay…): viết thêm một lớp cài đặt `IPayoutGateway` và đổi dòng đăng ký trong `Program.cs`. **Không** dùng cổng chi tiền thật cùng với nạp tiền giả lập hoặc VNPay sandbox: khách nạp bằng thẻ test sẽ rút ra được tiền thật.
 - **Chạy thật (Production):** không tạo tài khoản mẫu. Cần khai báo tài khoản Chủ sân đầu tiên bằng `Seed:OwnerEmail` và `Seed:OwnerPassword` (trong `appsettings.Production.json` hoặc biến môi trường `Seed__OwnerEmail`, `Seed__OwnerPassword`; tên cũ `Seed:AdminEmail` / `Seed:AdminPassword` vẫn dùng được). Không kết nối hoặc không cập nhật được database lúc khởi động thì ứng dụng dừng và ghi lỗi ra log.
 - **Múi giờ:** giờ chơi (ngày đặt, giờ bắt đầu / kết thúc, lịch bảo trì, giờ kèo) là giờ Việt Nam; mốc hệ thống (lúc tạo đơn, lúc thanh toán…) lưu theo UTC. Mọi chỗ cần "bây giờ" đều qua `DACN/Services/VnTime.cs` (múi giờ `SE Asia Standard Time` / `Asia/Ho_Chi_Minh`), nên máy chủ đặt múi giờ nào (kể cả UTC khi lên cloud) cũng chạy đúng.
 
@@ -134,7 +139,7 @@ Database cũ được tự chuyển sang email mới khi chạy, giữ nguyên m
   ```
   dotnet test
   ```
-- Kiểm thử tích hợp trên **SQL Server thật** (`DACN.Tests/SqlServerIntegrationTests.cs` và `SqlServerIntegrationTests.Money.cs`): tự tạo database `SportBookingDb_Test` bằng toàn bộ migration rồi xóa khi xong. Kiểm tra 6 khách bấm đặt cùng một khung giờ thì chỉ 1 đơn thành công, sân ghép đặt song song, chuyển sân đụng độ với đơn mới, khung chưa có giá, lọc sân còn trống, lọc / sắp xếp theo giá và gợi ý kèo (các câu truy vấn được EF dịch ra SQL thật). Phần tiền: bấm trả nhiều lần cùng lúc, ví thiếu tiền, hoàn 100/50/0%, hủy một sân trong nhóm, khiếu nại, rút tiền, chuyển sân rẻ hơn. Tổng cộng 345 ca. Máy không có LocalDB thì các test này tự bỏ qua (Skipped); dùng máy chủ khác thì đặt biến môi trường `DACN_TEST_SQL` là chuỗi kết nối.
+- Kiểm thử tích hợp trên **SQL Server thật** (`DACN.Tests/SqlServerIntegrationTests.cs` và `SqlServerIntegrationTests.Money.cs`): tự tạo database `SportBookingDb_Test` bằng toàn bộ migration rồi xóa khi xong. Kiểm tra 6 khách bấm đặt cùng một khung giờ thì chỉ 1 đơn thành công, sân ghép đặt song song, chuyển sân đụng độ với đơn mới, khung chưa có giá, lọc sân còn trống, lọc / sắp xếp theo giá và gợi ý kèo (các câu truy vấn được EF dịch ra SQL thật). Phần tiền: bấm trả nhiều lần cùng lúc, ví thiếu tiền, hoàn 100/50/0%, hủy một sân trong nhóm, khiếu nại, rút tiền, chuyển sân rẻ hơn. Rút tiền tự động (`PayoutTests.cs`, cổng chi giả): xử lý cùng lúc nhiều lần, cổng mất kết nối, chuyển thất bại, rút số tiền lớn, tắt cổng chi giữa chừng. Tổng cộng 354 ca. Máy không có LocalDB thì các test này tự bỏ qua (Skipped); dùng máy chủ khác thì đặt biến môi trường `DACN_TEST_SQL` là chuỗi kết nối.
 
 ## Đóng gói bài nộp
 

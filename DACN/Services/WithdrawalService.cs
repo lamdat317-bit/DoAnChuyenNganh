@@ -3,8 +3,10 @@ using System.Text.RegularExpressions;
 using DACN.Data;
 using DACN.Models;
 using DACN.Models.Enums;
+using DACN.Services.Payout;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace DACN.Services
 {
@@ -15,25 +17,37 @@ namespace DACN.Services
 
     public interface IWithdrawalService
     {
-        /// <summary>Gửi yêu cầu rút: trừ ví ngay và giữ ở tài khoản SYSTEM. Mỗi người chỉ có 1 yêu cầu đang chờ.</summary>
-        Task<WithdrawalResult> RequestAsync(string userId, long amount, string? bankName, string? bankAccountNo, string? bankAccountName);
+        /// <summary>
+        /// Gửi yêu cầu rút: trừ ví ngay và giữ ở tài khoản SYSTEM. Mỗi người chỉ có 1 yêu cầu chưa xong.
+        /// Bật cổng chi thì chuyển khoản ngay, không cần ai duyệt; tắt thì chờ Chủ sân tự chuyển khoản.
+        /// </summary>
+        Task<WithdrawalResult> RequestAsync(string userId, long amount, string? bankBin, string? bankAccountNo, string? bankAccountName);
 
         /// <summary>Người gửi tự hủy yêu cầu đang chờ, tiền về lại ví.</summary>
         Task<WithdrawalResult> CancelAsync(long id, string userId);
 
-        /// <summary>Chủ sân xác nhận đã chuyển khoản.</summary>
+        /// <summary>Chủ sân xác nhận đã tự chuyển khoản bên ngoài.</summary>
         Task<WithdrawalResult> MarkPaidAsync(long id, string ownerId, string? note);
 
         /// <summary>Chủ sân từ chối (bắt buộc lý do), tiền về lại ví người gửi.</summary>
         Task<WithdrawalResult> RejectAsync(long id, string ownerId, string? reason);
 
+        /// <summary>
+        /// Hỏi cổng chi về một yêu cầu đang chuyển (chưa gửi lệnh thì gửi): tiền đã tới thì xác nhận, thất bại thì trả tiền về ví,
+        /// chưa rõ kết quả thì giữ nguyên. Gọi lại nhiều lần hoặc cùng lúc vẫn an toàn.
+        /// </summary>
+        Task ProcessPayoutAsync(long id, CancellationToken cancellationToken = default);
+
+        Task<List<long>> GetProcessingIdsAsync(CancellationToken cancellationToken = default);
         Task<List<WalletWithdrawal>> GetForUserAsync(string userId, int take);
-        Task<List<WalletWithdrawal>> GetPendingAsync();
+        /// <summary>Các yêu cầu chưa xong: chờ Chủ sân và đang chuyển tự động.</summary>
+        Task<List<WalletWithdrawal>> GetOpenAsync();
         Task<List<WalletWithdrawal>> GetProcessedAsync(int take);
     }
 
     /// <summary>
-    /// Rút tiền từ ví. Hệ thống không nối với ngân hàng: Chủ sân tự chuyển khoản bên ngoài, phần mềm giữ tiền và ghi lại kết quả.
+    /// Rút tiền từ ví. Phần mềm giữ tiền rồi chuyển khoản qua <see cref="IPayoutGateway"/>; cổng chi báo tiền đã tới thì tự xác nhận.
+    /// Không có bước duyệt tay. Chỉ khi tắt cổng chi thì Chủ sân mới tự chuyển khoản rồi xác nhận.
     /// Mọi lần đổi trạng thái đều khóa dòng yêu cầu, nên bấm hai lần hoặc "Hủy" cùng lúc với "Đã chuyển" chỉ có một bên thành công.
     /// </summary>
     public class WithdrawalService : IWithdrawalService
@@ -41,30 +55,35 @@ namespace DACN.Services
         private readonly ApplicationDbContext _db;
         private readonly IBankService _bank;
         private readonly INotificationService _notifications;
+        private readonly IPayoutGateway _gateway;
+        private readonly PayoutOptions _payout;
         private readonly ILogger<WithdrawalService> _logger;
 
-        public WithdrawalService(ApplicationDbContext db, IBankService bank, INotificationService notifications, ILogger<WithdrawalService> logger)
+        public WithdrawalService(ApplicationDbContext db, IBankService bank, INotificationService notifications,
+            IPayoutGateway gateway, IOptions<PayoutOptions> payout, ILogger<WithdrawalService> logger)
         {
             _db = db;
             _bank = bank;
             _notifications = notifications;
+            _gateway = gateway;
+            _payout = payout.Value;
             _logger = logger;
         }
 
         /// <summary>Lỗi thông tin yêu cầu; null nếu hợp lệ.</summary>
-        public static string? InputError(long amount, string? bankName, string? accountNo, string? accountName)
+        public static string? InputError(long amount, string? bankBin, string? accountNo, string? accountName)
         {
             if (amount is < PaymentPolicy.MinWithdrawal or > PaymentPolicy.MaxWithdrawal)
                 return $"Số tiền rút phải từ {Money.Vnd(PaymentPolicy.MinWithdrawal)} đến {Money.Vnd(PaymentPolicy.MaxWithdrawal)}.";
-            if (string.IsNullOrWhiteSpace(bankName) || bankName.Trim().Length > 100) return "Vui lòng nhập tên ngân hàng (tối đa 100 ký tự).";
+            if (VietnamBanks.NameOf(bankBin) == null) return "Vui lòng chọn ngân hàng trong danh sách.";
             if (!Regex.IsMatch(accountNo?.Replace(" ", "") ?? "", @"^[0-9]{6,20}$")) return "Số tài khoản ngân hàng gồm 6 đến 20 chữ số.";
             if (string.IsNullOrWhiteSpace(accountName) || accountName.Trim().Length > 100) return "Vui lòng nhập tên chủ tài khoản (tối đa 100 ký tự).";
             return null;
         }
 
-        public async Task<WithdrawalResult> RequestAsync(string userId, long amount, string? bankName, string? bankAccountNo, string? bankAccountName)
+        public async Task<WithdrawalResult> RequestAsync(string userId, long amount, string? bankBin, string? bankAccountNo, string? bankAccountName)
         {
-            if (InputError(amount, bankName, bankAccountNo, bankAccountName) is { } error) return WithdrawalResult.Fail(error);
+            if (InputError(amount, bankBin, bankAccountNo, bankAccountName) is { } error) return WithdrawalResult.Fail(error);
 
             var account = await _bank.EnsureAccountAsync(userId);
             var system = await _bank.GetSystemAccountAsync();
@@ -72,18 +91,25 @@ namespace DACN.Services
             {
                 UserId = userId,
                 Amount = amount,
-                BankName = bankName!.Trim(),
+                BankBin = bankBin,
+                BankName = VietnamBanks.NameOf(bankBin)!,
                 BankAccountNo = bankAccountNo!.Replace(" ", ""),
                 BankAccountName = bankAccountName!.Trim()
             };
+            if (_payout.Enabled)
+            {
+                request.Status = WithdrawalStatus.Processing;
+                request.PayoutRef = "RT" + Guid.NewGuid().ToString("N");
+            }
 
             await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted))
             {
                 try
                 {
                     await AppLock.AcquireAsync(_db, $"withdrawal:{userId}");
-                    if (await _db.WalletWithdrawals.AnyAsync(w => w.UserId == userId && w.Status == WithdrawalStatus.Pending))
-                        return WithdrawalResult.Fail("Bạn đang có một yêu cầu rút tiền chờ xử lý. Hãy chờ kết quả hoặc hủy yêu cầu đó trước.");
+                    if (await _db.WalletWithdrawals.AnyAsync(w => w.UserId == userId
+                            && (w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Processing)))
+                        return WithdrawalResult.Fail("Bạn đang có một yêu cầu rút tiền chưa xong. Hãy chờ kết quả của yêu cầu đó trước.");
 
                     var hold = await _bank.TransferAsync(account.Id, system.Id, amount, BankTransactionType.Withdrawal, null,
                         $"Giữ tiền chờ rút về {request.BankName}");
@@ -104,6 +130,9 @@ namespace DACN.Services
                 }
             }
 
+            if (_payout.Enabled)
+                return new WithdrawalResult(true, $"Đã nhận yêu cầu rút {Money.Vnd(amount)}. Hệ thống đang tự chuyển khoản và sẽ báo cho bạn khi có kết quả.", request);
+
             await NotifySafeAsync(() => _notifications.NotifyOwnersAsync($"Yêu cầu rút {Money.Vnd(amount)} từ ví",
                 $"Yêu cầu #{request.Id} đang chờ bạn chuyển khoản.", "/Admin/Bank/Withdrawals", "bi-box-arrow-up", "amber"));
             return new WithdrawalResult(true, $"Đã gửi yêu cầu rút {Money.Vnd(amount)}. Tiền được giữ lại trong lúc chờ Chủ sân chuyển khoản.", request);
@@ -120,9 +149,7 @@ namespace DACN.Services
             var result = await FinishAsync(id, WithdrawalStatus.Paid, ownerId, note);
             if (!result.Success) return result;
             var w = result.Withdrawal!;
-            await NotifySafeAsync(() => _notifications.NotifyUserAsync(w.UserId, $"Đã chuyển khoản {Money.Vnd(w.Amount)}",
-                $"Yêu cầu rút tiền #{w.Id} đã được chuyển về {w.BankName}, tài khoản ****{Tail(w.BankAccountNo)}." + (w.Note == null ? "" : $" {w.Note}"),
-                "/Wallet", "bi-box-arrow-up", "green", sendEmail: true));
+            await NotifyPaidAsync(w);
             return result with { Message = $"Đã xác nhận chuyển khoản {Money.Vnd(w.Amount)} cho yêu cầu #{w.Id}." };
         }
 
@@ -132,12 +159,58 @@ namespace DACN.Services
             var result = await FinishAsync(id, WithdrawalStatus.Rejected, ownerId, reason);
             if (!result.Success) return result;
             var w = result.Withdrawal!;
-            await NotifySafeAsync(() => _notifications.NotifyUserAsync(w.UserId, $"Yêu cầu rút {Money.Vnd(w.Amount)} bị từ chối",
-                $"Lý do: {w.Note}. Tiền đã về lại ví của bạn.", "/Wallet", "bi-x-circle", "red", sendEmail: true));
+            await NotifyReturnedAsync(w, "bị từ chối");
             return result with { Message = $"Đã từ chối yêu cầu #{w.Id}, tiền đã trả lại ví người yêu cầu." };
         }
 
-        private async Task<WithdrawalResult> FinishAsync(long id, WithdrawalStatus status, string actorId, string? note, string? onlyUserId = null)
+        // ===================== Cổng chi =====================
+
+        public async Task ProcessPayoutAsync(long id, CancellationToken cancellationToken = default)
+        {
+            var w = await _db.WalletWithdrawals.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+            if (w is not { Status: WithdrawalStatus.Processing, PayoutRef: not null, BankBin: not null }) return;
+
+            // Luôn hỏi trước, cổng khẳng định chưa nhận lệnh mới gửi: app tắt giữa chừng hay mất mạng lúc gửi thì không chuyển tiền hai lần
+            var payout = await _gateway.QueryAsync(w.PayoutRef, cancellationToken);
+            if (payout.State == PayoutState.NotFound)
+                payout = await _gateway.SubmitAsync(new PayoutOrder(w.PayoutRef, w.Amount, w.BankBin, w.BankAccountNo, w.BankAccountName), cancellationToken);
+
+            if (payout.State == PayoutState.Succeeded)
+            {
+                var result = await FinishAsync(id, WithdrawalStatus.Paid, null, payout.Detail == null ? null : $"Mã giao dịch {payout.Detail}", byGateway: true);
+                if (result.Success) await NotifyPaidAsync(result.Withdrawal!);
+            }
+            else if (payout.State == PayoutState.Failed)
+            {
+                var result = await FinishAsync(id, WithdrawalStatus.Failed, null, payout.Detail ?? "Ngân hàng không chuyển được", byGateway: true);
+                if (result.Success) await NotifyReturnedAsync(result.Withdrawal!, "chuyển không thành công");
+            }
+        }
+
+        public Task<List<long>> GetProcessingIdsAsync(CancellationToken cancellationToken = default) =>
+            _db.WalletWithdrawals.Where(w => w.Status == WithdrawalStatus.Processing).OrderBy(w => w.Id).Select(w => w.Id).ToListAsync(cancellationToken);
+
+        // ===================== Đổi trạng thái =====================
+
+        private async Task<WalletWithdrawal?> LockAsync(long id)
+        {
+            var w = (await _db.WalletWithdrawals
+                    .FromSqlInterpolated($"SELECT * FROM WalletWithdrawals WITH (UPDLOCK, ROWLOCK) WHERE Id = {id}")
+                    .ToListAsync())
+                .SingleOrDefault();
+            if (w != null) await _db.Entry(w).ReloadAsync(); // context có thể đang giữ bản đọc trước khi khóa
+            return w;
+        }
+
+        /// <summary>
+        /// Yêu cầu đang chuyển chỉ cổng chi mới kết thúc được, vì tiền có thể đã đi. Ngoại lệ: Chủ sân tắt cổng chi khi còn lệnh dở dang
+        /// thì tự đối chiếu với ngân hàng rồi xử lý; người yêu cầu thì không bao giờ hủy được lệnh đang chuyển.
+        /// </summary>
+        private bool CanFinish(WithdrawalStatus current, bool byGateway, bool byRequester) => byGateway
+            ? current == WithdrawalStatus.Processing
+            : current == WithdrawalStatus.Pending || (current == WithdrawalStatus.Processing && !_payout.Enabled && !byRequester);
+
+        private async Task<WithdrawalResult> FinishAsync(long id, WithdrawalStatus status, string? actorId, string? note, string? onlyUserId = null, bool byGateway = false)
         {
             note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
             if (note?.Length > 300) note = note[..300];
@@ -145,13 +218,9 @@ namespace DACN.Services
             await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
             try
             {
-                var w = (await _db.WalletWithdrawals
-                        .FromSqlInterpolated($"SELECT * FROM WalletWithdrawals WITH (UPDLOCK, ROWLOCK) WHERE Id = {id}")
-                        .ToListAsync())
-                    .SingleOrDefault();
-                if (w == null || (onlyUserId != null && w.UserId != onlyUserId)) return WithdrawalResult.Fail("Không tìm thấy yêu cầu rút tiền.");
-                await _db.Entry(w).ReloadAsync(); // context có thể đang giữ bản đọc trước khi khóa
-                if (w.Status != WithdrawalStatus.Pending) return WithdrawalResult.Fail($"Yêu cầu #{id} đã được xử lý trước đó.");
+                var w = await LockAsync(id);
+                if (w == null || (onlyUserId != null && w.UserId != onlyUserId)) return WithdrawalResult.Fail(NotFoundMessage);
+                if (!CanFinish(w.Status, byGateway, byRequester: onlyUserId != null)) return NotOpen(w);
 
                 if (status != WithdrawalStatus.Paid)
                 {
@@ -178,6 +247,22 @@ namespace DACN.Services
         }
 
         private const string BusyMessage = "Yêu cầu đang được xử lý ở nơi khác. Vui lòng thử lại.";
+        private const string NotFoundMessage = "Không tìm thấy yêu cầu rút tiền.";
+
+        private static WithdrawalResult NotOpen(WalletWithdrawal w) => WithdrawalResult.Fail(w.Status == WithdrawalStatus.Processing
+            ? $"Yêu cầu #{w.Id} đang được chuyển khoản tự động, vui lòng chờ kết quả."
+            : $"Yêu cầu #{w.Id} đã được xử lý trước đó.");
+
+        // ===================== Thông báo và danh sách =====================
+
+        private Task NotifyPaidAsync(WalletWithdrawal w) => NotifySafeAsync(() => _notifications.NotifyUserAsync(w.UserId,
+            $"Đã chuyển khoản {Money.Vnd(w.Amount)}",
+            $"Yêu cầu rút tiền #{w.Id} đã được chuyển về {w.BankName}, tài khoản ****{Tail(w.BankAccountNo)}." + (w.Note == null ? "" : $" {w.Note}"),
+            "/Wallet", "bi-box-arrow-up", "green", sendEmail: true));
+
+        private Task NotifyReturnedAsync(WalletWithdrawal w, string what) => NotifySafeAsync(() => _notifications.NotifyUserAsync(w.UserId,
+            $"Yêu cầu rút {Money.Vnd(w.Amount)} {what}",
+            $"Lý do: {w.Note}. Tiền đã về lại ví của bạn.", "/Wallet", "bi-x-circle", "red", sendEmail: true));
 
         private static string Tail(string accountNo) => accountNo.Length <= 4 ? accountNo : accountNo[^4..];
 
@@ -190,11 +275,13 @@ namespace DACN.Services
         public Task<List<WalletWithdrawal>> GetForUserAsync(string userId, int take) =>
             _db.WalletWithdrawals.AsNoTracking().Where(w => w.UserId == userId).OrderByDescending(w => w.Id).Take(take).ToListAsync();
 
-        public Task<List<WalletWithdrawal>> GetPendingAsync() =>
-            _db.WalletWithdrawals.AsNoTracking().Include(w => w.User).Where(w => w.Status == WithdrawalStatus.Pending).OrderBy(w => w.Id).ToListAsync();
+        public Task<List<WalletWithdrawal>> GetOpenAsync() =>
+            _db.WalletWithdrawals.AsNoTracking().Include(w => w.User)
+                .Where(w => w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Processing).OrderBy(w => w.Id).ToListAsync();
 
         public Task<List<WalletWithdrawal>> GetProcessedAsync(int take) =>
-            _db.WalletWithdrawals.AsNoTracking().Include(w => w.User).Where(w => w.Status != WithdrawalStatus.Pending)
+            _db.WalletWithdrawals.AsNoTracking().Include(w => w.User)
+                .Where(w => w.Status != WithdrawalStatus.Pending && w.Status != WithdrawalStatus.Processing)
                 .OrderByDescending(w => w.ProcessedAt).Take(take).ToListAsync();
     }
 }

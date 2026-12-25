@@ -54,12 +54,17 @@ namespace DACN.Controllers
         // POST /Wallet/Withdraw → gửi yêu cầu rút tiền, tiền được giữ ngay
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Withdraw(long? amount, string? bankName, string? bankAccountNo, string? bankAccountName)
+        public async Task<IActionResult> Withdraw(long? amount, string? bankBin, string? bankAccountNo, string? bankAccountName)
         {
-            var result = await _withdrawals.RequestAsync(CurrentUserId, amount ?? 0, bankName, bankAccountNo, bankAccountName);
+            var result = await _withdrawals.RequestAsync(CurrentUserId, amount ?? 0, bankBin, bankAccountNo, bankAccountName);
             TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
             return RedirectToAction(nameof(Index));
         }
+
+        // GET /Wallet/WithdrawalsProcessing → JSON id các yêu cầu rút đang chuyển: trang ví tự tải lại khi có kết quả
+        [HttpGet]
+        public async Task<IActionResult> WithdrawalsProcessing() =>
+            Json((await _withdrawals.GetForUserAsync(CurrentUserId, 5)).Where(w => w.Status == Models.Enums.WithdrawalStatus.Processing).Select(w => w.Id));
 
         // POST /Wallet/CancelWithdraw → tự hủy yêu cầu đang chờ, tiền về lại ví
         [HttpPost]

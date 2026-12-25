@@ -19,7 +19,7 @@ namespace DACN.Areas.Admin.Controllers
         public long TotalDeposits { get; set; }
         public long TotalPayments { get; set; }
         public long TotalRefunds { get; set; }
-        /// <summary>Tiền đang giữ cho các yêu cầu rút chờ xử lý (nằm ở tài khoản hệ thống).</summary>
+        /// <summary>Tiền đang giữ cho các yêu cầu rút chưa xong: chờ xử lý và đang chuyển (nằm ở tài khoản hệ thống).</summary>
         public long PendingWithdrawals { get; set; }
         public int PendingWithdrawalCount { get; set; }
         /// <summary>Tiền đã chuyển khoản ra ngoài cho các yêu cầu rút.</summary>
@@ -51,11 +51,11 @@ namespace DACN.Areas.Admin.Controllers
 
         private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
-        // GET /Admin/Bank/Withdrawals: các yêu cầu rút tiền chờ chuyển khoản và 30 yêu cầu xử lý gần nhất
+        // GET /Admin/Bank/Withdrawals: các yêu cầu rút tiền chưa xong và 30 yêu cầu xử lý gần nhất
         public async Task<IActionResult> Withdrawals()
         {
             ViewBag.Processed = await _withdrawals.GetProcessedAsync(30);
-            return View(await _withdrawals.GetPendingAsync());
+            return View(await _withdrawals.GetOpenAsync());
         }
 
         [HttpPost]
@@ -95,7 +95,7 @@ namespace DACN.Areas.Admin.Controllers
             vm.TotalPayments = await all.Where(t => t.Type == BankTransactionType.Payment).SumAsync(t => (long?)t.Amount) ?? 0;
             vm.TotalRefunds = await all.Where(t => t.Type == BankTransactionType.Refund || t.Type == BankTransactionType.PriceAdjustment).SumAsync(t => (long?)t.Amount) ?? 0;
             vm.PaidWithdrawals = await _db.WalletWithdrawals.Where(w => w.Status == WithdrawalStatus.Paid).SumAsync(w => (long?)w.Amount) ?? 0;
-            vm.PendingWithdrawals = await _db.WalletWithdrawals.Where(w => w.Status == WithdrawalStatus.Pending).SumAsync(w => (long?)w.Amount) ?? 0;
+            vm.PendingWithdrawals = await _db.WalletWithdrawals.Where(w => w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Processing).SumAsync(w => (long?)w.Amount) ?? 0;
             vm.PendingWithdrawalCount = await _db.WalletWithdrawals.CountAsync(w => w.Status == WithdrawalStatus.Pending);
 
             var query = all;

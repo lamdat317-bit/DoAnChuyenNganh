@@ -11,10 +11,12 @@ namespace DACN.Models.Enums
     /// <summary>Trạng thái yêu cầu rút tiền từ ví.</summary>
     public enum WithdrawalStatus
     {
-        Pending = 1,   // Đã giữ tiền, chờ Chủ sân chuyển khoản
-        Paid = 2,      // Chủ sân đã chuyển khoản
+        Pending = 1,   // Đã giữ tiền, chờ Chủ sân chuyển khoản (khi tắt cổng chi)
+        Paid = 2,      // Tiền đã tới tài khoản nhận (cổng chi báo hoặc Chủ sân xác nhận)
         Rejected = 3,  // Chủ sân từ chối, tiền đã về lại ví
-        Cancelled = 4  // Người yêu cầu tự hủy, tiền đã về lại ví
+        Cancelled = 4, // Người yêu cầu tự hủy, tiền đã về lại ví
+        Processing = 5, // Cổng chi đang chuyển: không hủy được nữa
+        Failed = 6     // Cổng chi báo không chuyển được, tiền đã về lại ví
     }
 
     /// <summary>Loại giao dịch.</summary>

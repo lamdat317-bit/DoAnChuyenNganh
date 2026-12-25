@@ -239,7 +239,7 @@ public partial class SqlServerIntegrationTests
         return result.Items.Select(f => f.Id).ToList();
     }
 
-    private sealed class NoopNotifications : INotificationService
+    internal sealed class NoopNotifications : INotificationService
     {
         public Task NotifyUserAsync(string userId, string title, string? message, string? url, string icon = "bi-bell", string tone = "green", bool sendEmail = false) => Task.CompletedTask;
         public Task NotifyFacilityOwnerAsync(int facilityId, string title, string? message, string? url, string icon = "bi-bell", string tone = "green") => Task.CompletedTask;

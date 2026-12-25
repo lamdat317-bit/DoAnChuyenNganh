@@ -289,11 +289,12 @@ namespace DACN.Data
                 entity.ToTable(t => t.HasCheckConstraint("CK_VnPayTopUps_Amount_Positive", "[Amount] > 0"));
             });
 
-            // Yêu cầu rút tiền: mỗi người chỉ có 1 yêu cầu đang chờ (Status 1)
+            // Yêu cầu rút tiền: mỗi người chỉ có 1 yêu cầu chưa xong (Status 1 đang chờ, 5 đang chuyển)
             builder.Entity<WalletWithdrawal>(entity =>
             {
-                entity.HasIndex(w => w.UserId).IsUnique().HasFilter("[Status] = 1").HasDatabaseName("IX_WalletWithdrawals_OnePending");
+                entity.HasIndex(w => w.UserId).IsUnique().HasFilter("[Status] IN (1, 5)").HasDatabaseName("IX_WalletWithdrawals_OneOpen");
                 entity.HasIndex(w => new { w.Status, w.CreatedAt });
+                entity.HasIndex(w => w.PayoutRef).IsUnique();
                 entity.HasOne(w => w.User).WithMany().HasForeignKey(w => w.UserId).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(w => w.HoldTransaction).WithMany().HasForeignKey(w => w.HoldTransactionId).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(w => w.ReturnTransaction).WithMany().HasForeignKey(w => w.ReturnTransactionId).OnDelete(DeleteBehavior.Restrict);

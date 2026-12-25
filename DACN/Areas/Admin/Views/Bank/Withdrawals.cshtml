@@ -1,25 +1,37 @@
 @using DACN.Services
+@using DACN.Services.Payout
+@using DACN.Models.Enums
 @model List<DACN.Models.WalletWithdrawal>
+@inject Microsoft.Extensions.Options.IOptions<PayoutOptions> Payout
+@inject IPayoutGateway PayoutGateway
 @{
     ViewData["Title"] = "Yêu cầu rút tiền";
     var processed = ViewBag.Processed as List<DACN.Models.WalletWithdrawal> ?? new();
+    bool auto = Payout.Value.Enabled;
 }
 
 <div class="page-header">
     <div class="container">
         <span class="eyebrow">Chủ sân · Hệ thống</span>
         <h1>Yêu cầu rút tiền</h1>
-        <p class="sub">Chuyển khoản cho người yêu cầu ở ứng dụng ngân hàng trước, rồi xác nhận tại đây. Từ chối thì tiền về lại ví của họ.</p>
+        @if (auto)
+        {
+            <p class="sub">Yêu cầu rút được tự chuyển khoản, bạn không cần duyệt. Không chuyển được thì tiền tự về lại ví của người yêu cầu.@if (PayoutGateway.IsSimulated) {<text> Cổng chi đang chạy mô phỏng, không có tiền thật được chuyển.</text>}</p>
+        }
+        else
+        {
+            <p class="sub">Chuyển khoản cho người yêu cầu ở ứng dụng ngân hàng trước, rồi xác nhận tại đây. Từ chối thì tiền về lại ví của họ.</p>
+        }
         <partial name="_ManageNav" />
     </div>
 </div>
 
 <div class="container">
     <div class="panel overflow-hidden mb-4">
-        <div class="panel-header"><h5 class="panel-title"><i class="bi bi-hourglass-split"></i> Đang chờ <span class="text-muted small fw-normal">(@Model.Count)</span></h5></div>
+        <div class="panel-header"><h5 class="panel-title"><i class="bi bi-hourglass-split"></i> Chưa xong <span class="text-muted small fw-normal">(@Model.Count)</span></h5></div>
         @if (Model.Count == 0)
         {
-            <div class="panel-body text-muted">Không có yêu cầu nào đang chờ.</div>
+            <div class="panel-body text-muted">Không có yêu cầu nào chưa xong.</div>
         }
         else
         {
@@ -35,6 +47,16 @@
                                 <td>@w.BankName · <span class="font-monospace">@w.BankAccountNo</span><div class="small text-muted">@w.BankAccountName</div></td>
                                 <td class="text-end fw-bold text-nowrap">@Money.Vnd(w.Amount)</td>
                                 <td>
+                                @if (auto && w.Status == WithdrawalStatus.Processing)
+                                {
+                                    <span class="badge-soft info">Đang chuyển khoản</span><div class="small text-muted mt-1">Tự xác nhận khi ngân hàng báo tiền đã tới.</div>
+                                }
+                                else
+                                {
+                                    @if (w.Status == WithdrawalStatus.Processing)
+                                    {
+                                        <div class="small text-danger mb-2">Lệnh tự chuyển còn dở dang lúc cổng chi bị tắt. Hãy đối chiếu với ngân hàng trước khi xử lý.</div>
+                                    }
                                     <form asp-action="MarkWithdrawalPaid" method="post" class="d-flex gap-2 mb-2" onsubmit="return confirm('Xác nhận bạn đã chuyển khoản @Money.Vnd(w.Amount)?');">
                                         <input type="hidden" name="id" value="@w.Id" />
                                         <input type="text" name="note" class="form-control form-control-sm" maxlength="200" placeholder="Mã giao dịch ngân hàng" />
@@ -45,6 +67,7 @@
                                         <input type="text" name="reason" class="form-control form-control-sm" maxlength="200" required placeholder="Lý do từ chối" />
                                         <button type="submit" class="btn btn-light text-danger btn-sm text-nowrap">Từ chối</button>
                                     </form>
+                                }
                                 </td>
                             </tr>
                         }

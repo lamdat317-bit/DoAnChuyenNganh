@@ -4,8 +4,10 @@ using DACN.Models.DTOs;
 using DACN.Models.Enums;
 using DACN.Repositories;
 using DACN.Services;
+using DACN.Services.Payout;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace DACN.Tests;
 
@@ -301,8 +303,10 @@ public partial class SqlServerIntegrationTests
     private static CourtOperationsService Ops(ApplicationDbContext db) =>
         new(new UnitOfWork(db), Bank(db), new NoopNotifications(), NullLogger<CourtOperationsService>.Instance);
 
+    private static readonly IOptions<PayoutOptions> NoPayout = Options.Create(new PayoutOptions());
+
     private static WithdrawalService Withdrawals(ApplicationDbContext db) =>
-        new(db, Bank(db), new NoopNotifications(), NullLogger<WithdrawalService>.Instance);
+        new(db, Bank(db), new NoopNotifications(), new SimulatedPayoutGateway(NoPayout, TimeProvider.System), NoPayout, NullLogger<WithdrawalService>.Instance);
 
     private static BookingDto Dto(int courtId, string customerId, TimeSpan start, TimeSpan end) => new()
     {
@@ -326,7 +330,7 @@ public partial class SqlServerIntegrationTests
     private async Task<WithdrawalResult> WithdrawAsync(string userId, long amount)
     {
         await using var db = _fx.NewContext();
-        return await Withdrawals(db).RequestAsync(userId, amount, "Vietcombank", "0123456789", "NGUYEN VAN A");
+        return await Withdrawals(db).RequestAsync(userId, amount, "970436", "0123456789", "NGUYEN VAN A");
     }
 
     private async Task<long> BalanceAsync(string userId)

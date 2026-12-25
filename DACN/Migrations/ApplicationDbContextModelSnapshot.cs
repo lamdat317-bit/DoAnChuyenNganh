@@ -1241,6 +1241,10 @@ namespace DACN.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<string>("BankBin")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<string>("BankName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1255,6 +1259,10 @@ namespace DACN.Migrations
                     b.Property<string>("Note")
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("PayoutRef")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<DateTime?>("ProcessedAt")
                         .HasColumnType("datetime2");
@@ -1278,12 +1286,16 @@ namespace DACN.Migrations
 
                     b.HasIndex("HoldTransactionId");
 
+                    b.HasIndex("PayoutRef")
+                        .IsUnique()
+                        .HasFilter("[PayoutRef] IS NOT NULL");
+
                     b.HasIndex("ReturnTransactionId");
 
                     b.HasIndex("UserId")
                         .IsUnique()
-                        .HasDatabaseName("IX_WalletWithdrawals_OnePending")
-                        .HasFilter("[Status] = 1");
+                        .HasDatabaseName("IX_WalletWithdrawals_OneOpen")
+                        .HasFilter("[Status] IN (1, 5)");
 
                     b.HasIndex("Status", "CreatedAt");
 

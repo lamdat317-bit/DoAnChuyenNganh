@@ -1,5 +1,8 @@
 @using DACN.Services
+@using DACN.Services.Payout
 @model DACN.Services.BankStatement
+@inject Microsoft.Extensions.Options.IOptions<PayoutOptions> Payout
+@inject IPayoutGateway PayoutGateway
 @{
     ViewData["Title"] = "Internet Banking";
     var a = Model.Account;
@@ -7,6 +10,7 @@
     bool vnPayEnabled = ViewBag.VnPayEnabled == true;
     var withdrawals = ViewBag.Withdrawals as List<DACN.Models.WalletWithdrawal> ?? new();
     var pendingWithdrawal = withdrawals.FirstOrDefault(w => w.Status == DACN.Models.Enums.WithdrawalStatus.Pending);
+    var processingWithdrawal = withdrawals.FirstOrDefault(w => w.Status == DACN.Models.Enums.WithdrawalStatus.Processing);
     var topUps = ViewBag.VnPayTopUps as List<DACN.Models.VnPayTopUp> ?? new();
     string Pretty(string no) => string.Join(" ", Enumerable.Range(0, (no.Length + 3) / 4).Select(i => no.Substring(i * 4, Math.Min(4, no.Length - i * 4))));
 }
@@ -86,19 +90,35 @@
                     </form>
                 </div>
             }
+            else if (processingWithdrawal != null)
+            {
+                <div class="alert alert-info mb-0">
+                    <i class="bi bi-arrow-repeat me-1"></i>Đang tự chuyển <strong>@Money.Vnd(processingWithdrawal.Amount)</strong> về @processingWithdrawal.BankName (@processingWithdrawal.BankAccountNo). Trang sẽ tự cập nhật khi có kết quả.
+                </div>
+            }
             else
             {
                 <form asp-action="Withdraw" method="post" class="row g-2 align-items-end">
                     <div class="col-md-3"><label class="form-label" for="wdAmount">Số tiền (₫)</label>
                         <input type="number" class="form-control" id="wdAmount" name="amount" required step="1000" min="@PaymentPolicy.MinWithdrawal" max="@PaymentPolicy.MaxWithdrawal" /></div>
                     <div class="col-md-3"><label class="form-label" for="wdBank">Ngân hàng</label>
-                        <input type="text" class="form-control" id="wdBank" name="bankName" required maxlength="100" placeholder="VD: Vietcombank" /></div>
+                        <select class="form-select" id="wdBank" name="bankBin" required>
+                            <option value="">Chọn ngân hàng</option>
+                            @foreach (var bank in VietnamBanks.NameByBin)
+                            {
+                                <option value="@bank.Key">@bank.Value</option>
+                            }
+                        </select></div>
                     <div class="col-md-2"><label class="form-label" for="wdNo">Số tài khoản</label>
                         <input type="text" class="form-control" id="wdNo" name="bankAccountNo" required maxlength="24" inputmode="numeric" pattern="[0-9 ]{6,24}" /></div>
                     <div class="col-md-2"><label class="form-label" for="wdName">Chủ tài khoản</label>
                         <input type="text" class="form-control" id="wdName" name="bankAccountName" required maxlength="100" /></div>
                     <div class="col-md-2"><button type="submit" class="btn btn-primary w-100">Gửi yêu cầu</button></div>
-                    <div class="col-12 form-text">Từ @Money.Vnd(PaymentPolicy.MinWithdrawal). Tiền bị trừ khỏi ví ngay khi gửi và được trả lại nếu yêu cầu bị từ chối.</div>
+                    <div class="col-12 form-text">Từ @Money.Vnd(PaymentPolicy.MinWithdrawal). Tiền bị trừ khỏi ví ngay khi gửi và được trả lại nếu không chuyển được.</div>
+                    @if (Payout.Value.Enabled && PayoutGateway.IsSimulated)
+                    {
+                        <div class="col-12 form-text mt-0"><i class="bi bi-info-circle me-1"></i>Chuyển khoản mô phỏng cho bản demo: không có tiền thật được gửi tới ngân hàng.</div>
+                    }
                 </form>
             }
         </div>
@@ -229,21 +249,19 @@
         });
     });
     @{ var pendingIds = topUps.Where(t => t.Status == DACN.Models.Enums.VnPayTopUpStatus.Pending).Select(t => t.Id).ToList(); }
-    @if (pendingIds.Count > 0)
-    {
-        <text>
-    // Có lần nạp đang chờ: tự tải lại trang khi VNPay đã có kết quả (bỏ qua nếu đang nhập số tiền)
-    (function () {
-        var waiting = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(pendingIds));
+    // Đang chờ kết quả nạp / rút: tự tải lại trang khi có kết quả (bỏ qua nếu đang nhập số tiền)
+    function reloadWhenDone(url, waiting, everyMs) {
+        if (!waiting.length) return;
         setInterval(function () {
             if (document.hidden || document.getElementById('amount').value) return;
-            fetch('@Url.Action("VnPayPending")', { headers: { 'Accept': 'application/json' }, cache: 'no-store' })
+            fetch(url, { headers: { 'Accept': 'application/json' }, cache: 'no-store' })
                 .then(function (r) { return r.ok ? r.json() : null; })
                 .then(function (ids) { if (ids && waiting.some(function (id) { return !ids.includes(id); })) location.reload(); })
                 .catch(function () { });
-        }, 10000);
-    })();
-        </text>
+        }, everyMs);
     }
+    @{ var processingIds = withdrawals.Where(w => w.Status == DACN.Models.Enums.WithdrawalStatus.Processing).Select(w => w.Id).ToList(); }
+    reloadWhenDone('@Url.Action("VnPayPending")', @Html.Raw(System.Text.Json.JsonSerializer.Serialize(pendingIds)), 10000);
+    reloadWhenDone('@Url.Action("WithdrawalsProcessing")', @Html.Raw(System.Text.Json.JsonSerializer.Serialize(processingIds)), 4000);
 </script>
 }

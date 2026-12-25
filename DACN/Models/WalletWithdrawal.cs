@@ -7,8 +7,8 @@ namespace DACN.Models
 {
     /// <summary>
     /// Yêu cầu rút tiền từ ví về tài khoản ngân hàng. Lúc gửi yêu cầu, tiền được chuyển ngay từ ví sang tài khoản SYSTEM để giữ,
-    /// nên người dùng không tiêu trùng khoản đang rút. Chủ sân chuyển khoản bên ngoài rồi bấm xác nhận;
-    /// từ chối hoặc người dùng tự hủy thì tiền quay lại ví.
+    /// nên người dùng không tiêu trùng khoản đang rút. Cổng chi tự chuyển khoản, hoặc Chủ sân chuyển bên ngoài rồi bấm xác nhận;
+    /// chuyển thất bại, bị từ chối hoặc người dùng tự hủy thì tiền quay lại ví.
     /// </summary>
     [Table("WalletWithdrawals")]
     public class WalletWithdrawal
@@ -27,6 +27,10 @@ namespace DACN.Models
         /// <summary>Số tiền rút (VND, số nguyên, &gt; 0).</summary>
         public long Amount { get; set; }
 
+        /// <summary>Mã BIN ngân hàng nhận. Trống ở các yêu cầu cũ (khách tự gõ tên ngân hàng): chỉ chuyển tay được.</summary>
+        [StringLength(10)]
+        public string? BankBin { get; set; }
+
         [Required]
         [StringLength(100)]
         public string BankName { get; set; } = string.Empty;
@@ -40,6 +44,10 @@ namespace DACN.Models
         public string BankAccountName { get; set; } = string.Empty;
 
         public WithdrawalStatus Status { get; set; } = WithdrawalStatus.Pending;
+
+        /// <summary>Mã lệnh chi gửi cho cổng chi, không đổi trong suốt vòng đời yêu cầu để gửi lại cũng không chuyển tiền hai lần.</summary>
+        [StringLength(40)]
+        public string? PayoutRef { get; set; }
 
         /// <summary>Giao dịch giữ tiền (ví → SYSTEM).</summary>
         public long HoldTransactionId { get; set; }
@@ -61,7 +69,7 @@ namespace DACN.Models
 
         public DateTime? ProcessedAt { get; set; }
 
-        /// <summary>Người xử lý (không đặt khóa ngoại để không cản việc xóa tài khoản).</summary>
+        /// <summary>Người xử lý, trống khi cổng chi tự xác nhận (không đặt khóa ngoại để không cản việc xóa tài khoản).</summary>
         [StringLength(450)]
         public string? ProcessedById { get; set; }
     }

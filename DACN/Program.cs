@@ -87,6 +87,10 @@ builder.Services.AddScoped<IMessageService, MessageService>();
 builder.Services.AddScoped<IBankService, BankService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IWithdrawalService, WithdrawalService>();
+// Rút tiền: tự chuyển khoản qua cổng chi. Hiện dùng cổng MÔ PHỎNG (không có tiền thật); nối cổng thật thì đổi SimulatedPayoutGateway
+builder.Services.Configure<DACN.Services.Payout.PayoutOptions>(builder.Configuration.GetSection(DACN.Services.Payout.PayoutOptions.SectionName));
+builder.Services.AddSingleton<DACN.Services.Payout.IPayoutGateway, DACN.Services.Payout.SimulatedPayoutGateway>();
+builder.Services.AddHostedService<DACN.Services.Payout.PayoutWorker>();
 builder.Services.AddMemoryCache(); // lịch sử hội thoại / tạm dừng gọi Gemini của trợ lý chat
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -175,6 +179,15 @@ if (vnPay.IsConfigured)
     app.Logger.LogInformation("Nạp ví qua VNPay: đã cấu hình, cổng thanh toán {Url}", vnPay.PaymentUrl);
 else
     app.Logger.LogInformation("Nạp ví qua VNPay: chưa có VnPay:TmnCode / VnPay:HashSecret, chỉ dùng nạp tiền giả lập");
+
+// Tự chuyển khoản khi rút tiền: cổng mô phỏng đánh dấu "đã chuyển" mà không có tiền thật nên phải thấy rõ khi chạy thật
+var payout = app.Configuration.GetSection(DACN.Services.Payout.PayoutOptions.SectionName).Get<DACN.Services.Payout.PayoutOptions>() ?? new();
+if (!payout.Enabled)
+    app.Logger.LogInformation("Rút tiền: Chủ sân tự chuyển khoản rồi xác nhận (Payout:Enabled đang tắt)");
+else if (app.Services.GetRequiredService<DACN.Services.Payout.IPayoutGateway>().IsSimulated && !app.Environment.IsDevelopment())
+    app.Logger.LogWarning("Rút tiền: đang dùng cổng chi MÔ PHỎNG ở môi trường chạy thật, khách sẽ KHÔNG nhận được tiền. Hãy tắt Payout:Enabled hoặc nối cổng chi thật");
+else
+    app.Logger.LogInformation("Rút tiền: tự chuyển khoản qua cổng chi, không cần duyệt");
 
 // 5. Cấu hình HTTP Request Pipeline
 if (!app.Environment.IsDevelopment())

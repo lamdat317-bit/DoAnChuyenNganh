@@ -100,11 +100,12 @@ public class OperationsRulesTests
     }
 
     [Theory]
-    [InlineData(49_999, "VCB", "0123456789", "A", false)]
-    [InlineData(50_000, "VCB", "0123 456 789", "A", true)]
-    [InlineData(50_000, "VCB", "12ab", "A", false)]
+    [InlineData(49_999, "970436", "0123456789", "A", false)]
+    [InlineData(50_000, "970436", "0123 456 789", "A", true)]
+    [InlineData(50_000, "970436", "12ab", "A", false)]
     [InlineData(50_000, "", "0123456789", "A", false)]
-    [InlineData(50_000, "VCB", "0123456789", " ", false)]
+    [InlineData(50_000, "Vietcombank", "0123456789", "A", false)]
+    [InlineData(50_000, "970436", "0123456789", " ", false)]
     public void KiemTraThongTinRutTien(long amount, string bank, string no, string name, bool ok) =>
         Assert.Equal(ok, WithdrawalService.InputError(amount, bank, no, name) == null);
 }
